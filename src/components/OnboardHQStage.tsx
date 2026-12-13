@@ -1,0 +1,782 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  loadPhotoElement,
+  paintBackCanvas,
+  paintFrontCanvas,
+  type BadgeTier
+} from '../lib/badgeCanvas';
+import type { EmployeeProfile } from '../types';
+
+export type OnboardStagePhase = 'editing' | 'charging' | 'diving' | 'arrived';
+export type OnboardCameraMode = 'lobby' | 'overview' | 'badge';
+export type OnboardMobileView = 'intro' | 'sheet' | 'sheet-focused' | null;
+
+interface OnboardHQStageProps {
+  employee: EmployeeProfile;
+  completionPct: number;
+  etchTrigger: number;
+  phase: OnboardStagePhase;
+  chargeProgress: number;
+  cameraMode: OnboardCameraMode;
+  tierOverride: BadgeTier | null;
+  flipTrigger: number;
+  mobileViewMode?: OnboardMobileView;
+  onUserOrbit?: () => void;
+}
+
+const LOBBY_ANCHOR = new THREE.Vector3(1.42, 0.16, 0.95);
+
+function resolveProgressiveTier(completionPct: number, phase: OnboardStagePhase, override: BadgeTier | null): BadgeTier {
+  if (override) return override;
+  if (phase === 'diving' || phase === 'arrived' || completionPct >= 100) return 'aurora';
+  if (completionPct >= 65) return 'obsidian';
+  return 'frost';
+}
+
+export function OnboardHQStage({
+  employee,
+  completionPct,
+  etchTrigger,
+  phase,
+  chargeProgress,
+  cameraMode,
+  tierOverride,
+  flipTrigger,
+  mobileViewMode = null,
+  onUserOrbit
+}: OnboardHQStageProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [webglFailed, setWebglFailed] = useState(false);
+
+  const activeTier = resolveProgressiveTier(completionPct, phase, tierOverride);
+
+  // Refs synced into the 60fps animation loop without recreating WebGL scene
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const pctRef = useRef(completionPct);
+  pctRef.current = completionPct;
+  const chargeRef = useRef(chargeProgress);
+  chargeRef.current = chargeProgress;
+  const camModeRef = useRef(cameraMode);
+  camModeRef.current = cameraMode;
+  const mobileModeRef = useRef<OnboardMobileView>(mobileViewMode);
+  mobileModeRef.current = mobileViewMode;
+  const onOrbitRef = useRef(onUserOrbit);
+  onOrbitRef.current = onUserOrbit;
+
+  const frontCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const backCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const frontTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const backTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const bodyMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
+
+  const etchAnimRef = useRef(0);
+  const flipTargetRef = useRef(0);
+  const diveStateRef = useRef<{ active: boolean; elapsed: number; shockProgress: number }>({
+    active: false,
+    elapsed: 0,
+    shockProgress: 1
+  });
+  const camControlRef = useRef<{ userInteracting: boolean; forceSnapUntil: number }>({
+    userInteracting: false,
+    forceSnapUntil: 0
+  });
+
+  // Trigger laser etch sweep across card on input changes
+  useEffect(() => {
+    if (etchTrigger > 0) {
+      etchAnimRef.current = 1;
+    }
+  }, [etchTrigger]);
+
+  // Trigger 180-deg flip
+  useEffect(() => {
+    if (flipTrigger > 0) {
+      flipTargetRef.current = flipTargetRef.current === 0 ? Math.PI : 0;
+    }
+  }, [flipTrigger]);
+
+  // Trigger camera reset when switching presets or mobile view transitions
+  useEffect(() => {
+    camControlRef.current.userInteracting = false;
+    camControlRef.current.forceSnapUntil = performance.now() + 1800;
+  }, [cameraMode, mobileViewMode]);
+
+  useEffect(() => {
+    if (phase === 'diving') {
+      camControlRef.current.userInteracting = false;
+      diveStateRef.current = { active: true, elapsed: 0, shockProgress: 0 };
+      flipTargetRef.current = 0;
+    }
+  }, [phase]);
+
+  // Repaint front & back 1024x1520 textures on employee / tier edits
+  useEffect(() => {
+    let alive = true;
+    if (!frontCanvasRef.current) {
+      frontCanvasRef.current = document.createElement('canvas');
+      frontCanvasRef.current.width = 1024;
+      frontCanvasRef.current.height = 1520;
+    }
+    if (!backCanvasRef.current) {
+      backCanvasRef.current = document.createElement('canvas');
+      backCanvasRef.current.width = 1024;
+      backCanvasRef.current.height = 1520;
+    }
+
+    paintBackCanvas(backCanvasRef.current, employee, activeTier, 0);
+    if (backTexRef.current) backTexRef.current.needsUpdate = true;
+
+    (async () => {
+      await paintFrontCanvas(frontCanvasRef.current!, employee, activeTier, null);
+      if (frontTexRef.current) frontTexRef.current.needsUpdate = true;
+
+      if (employee.photoUrl) {
+        const img = await loadPhotoElement(employee.photoUrl);
+        if (!alive || !img) return;
+        await paintFrontCanvas(frontCanvasRef.current!, employee, activeTier, img);
+        if (frontTexRef.current) frontTexRef.current.needsUpdate = true;
+      }
+
+      if (bodyMatRef.current) {
+        if (activeTier === 'aurora') {
+          bodyMatRef.current.color.set('#221b10');
+          bodyMatRef.current.metalness = 0.88;
+          bodyMatRef.current.roughness = 0.18;
+          bodyMatRef.current.iridescence = 0.92;
+        } else if (activeTier === 'obsidian') {
+          bodyMatRef.current.color.set('#0f1524');
+          bodyMatRef.current.metalness = 0.84;
+          bodyMatRef.current.roughness = 0.24;
+          bodyMatRef.current.iridescence = 0.45;
+        } else {
+          bodyMatRef.current.color.set('#1b3358');
+          bodyMatRef.current.metalness = 0.38;
+          bodyMatRef.current.roughness = 0.14;
+          bodyMatRef.current.iridescence = 0.65;
+        }
+        bodyMatRef.current.needsUpdate = true;
+      }
+    })();
+
+    return () => { alive = false; };
+  }, [
+    employee.name,
+    employee.employeeNo,
+    employee.photoUrl,
+    employee.phone,
+    employee.department,
+    employee.jobTitle,
+    employee.hireDate,
+    employee.status,
+    employee.educationLevel,
+    employee.school,
+    employee.major,
+    employee.age,
+    employee.gender,
+    activeTier
+  ]);
+
+  // Initialize Three.js 3D HQ Lobby Scene
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return undefined;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch {
+      setWebglFailed(true);
+      return undefined;
+    }
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(320, container.clientWidth);
+    const h = Math.max(260, container.clientHeight);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#050812');
+    scene.fog = new THREE.FogExp2('#050812', 0.025);
+
+    const camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 80);
+    // Start slightly aerial and glide toward the 1F Lobby
+    camera.position.set(10.8, 8.2, 11.6);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.065;
+    controls.minDistance = 2.0;
+    controls.maxDistance = 21;
+    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    controls.target.set(0.35, 1.35, 0.75);
+    controls.addEventListener('start', () => {
+      camControlRef.current.userInteracting = true;
+      onOrbitRef.current?.();
+    });
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+
+    const hemiLight = new THREE.HemisphereLight('#93c5fd', '#0f172a', 0.8);
+    scene.add(hemiLight);
+
+    const moonLight = new THREE.DirectionalLight('#93c5fd', 1.45);
+    moonLight.position.set(-7, 11, -4);
+    moonLight.castShadow = true;
+    moonLight.shadow.mapSize.set(2048, 2048);
+    const sd = 8.5;
+    moonLight.shadow.camera.left = -sd;
+    moonLight.shadow.camera.right = sd;
+    moonLight.shadow.camera.top = sd;
+    moonLight.shadow.camera.bottom = -sd;
+    moonLight.shadow.bias = -0.0005;
+    scene.add(moonLight);
+
+    const rimWarm = new THREE.DirectionalLight('#fde68a', 0.9);
+    rimWarm.position.set(7, 6, 8);
+    scene.add(rimWarm);
+
+    // Interior HQ lights + dedicated hero lobby light (offset slightly left/up to avoid hotspot glare on card face)
+    const lobbyHeroLight = new THREE.PointLight('#60a5fa', 2.8, 9.5);
+    lobbyHeroLight.position.set(LOBBY_ANCHOR.x - 0.95, 2.45, LOBBY_ANCHOR.z + 2.15);
+    scene.add(lobbyHeroLight);
+
+    const upperLights = [
+      new THREE.PointLight('#60a5fa', 1.6, 7.5),
+      new THREE.PointLight('#fbbf24', 1.6, 7.5),
+      new THREE.PointLight('#3b82f6', 1.4, 7.5)
+    ];
+    upperLights[0].position.set(-1.5, 3.6, -0.4);
+    upperLights[1].position.set(1.5, 3.6, -0.4);
+    upperLights[2].position.set(-1.5, 1.6, 0.5);
+    upperLights.forEach((l) => scene.add(l));
+
+    // Plinth & Grid
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(9.6, 0.5, 8.0),
+      new THREE.MeshStandardMaterial({ color: '#101522', metalness: 0.45, roughness: 0.42 })
+    );
+    plinth.position.y = -0.25;
+    plinth.receiveShadow = true;
+    scene.add(plinth);
+
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: '#3b82f6',
+      emissive: '#3b82f6',
+      emissiveIntensity: 0.9
+    });
+    const rimStrip = new THREE.Mesh(new THREE.BoxGeometry(9.66, 0.06, 8.06), rimMat);
+    rimStrip.position.y = -0.05;
+    scene.add(rimStrip);
+
+    const grid = new THREE.GridHelper(32, 32, '#1e293b', '#0b1120');
+    grid.position.y = -0.51;
+    scene.add(grid);
+
+    // Trees
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.9 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.6 });
+    [[-3.9, -2.7], [-3.9, 2.5], [3.9, -2.6], [3.9, 2.7]].forEach(([tx, tz]) => {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.65, 8), trunkMat);
+      trunk.position.set(tx, 0.32, tz);
+      trunk.castShadow = true;
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), leafMat);
+      crown.position.set(tx, 0.9, tz);
+      crown.castShadow = true;
+      scene.add(trunk, crown);
+    });
+
+    // 2-Story Dimension HQ Building
+    const bldgGroup = new THREE.Group();
+    const slabMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.5, roughness: 0.35 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#26201a', roughness: 0.72 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#090d16', metalness: 0.8, roughness: 0.25 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: '#93c5fd',
+      transparent: true,
+      opacity: 0.16,
+      roughness: 0.08,
+      metalness: 0.1,
+      reflectivity: 0.9,
+      side: THREE.DoubleSide
+    });
+
+    const floor1 = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.16, 4.8), woodMat);
+    floor1.position.y = 0.08;
+    floor1.receiveShadow = true;
+    const floor2 = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.16, 4.8), woodMat);
+    floor2.position.y = 2.2;
+    floor2.castShadow = true;
+    floor2.receiveShadow = true;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.18, 5.0), slabMat);
+    roof.position.y = 4.35;
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    bldgGroup.add(floor1, floor2, roof);
+
+    [[-3.02, -2.32], [3.02, -2.32], [-3.02, 2.32], [3.02, 2.32], [0, -2.32], [0, 2.32]].forEach(([px, pz]) => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.14, 4.3, 0.14), frameMat);
+      col.position.set(px, 2.18, pz);
+      col.castShadow = true;
+      bldgGroup.add(col);
+    });
+
+    const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 4.15), glassMat);
+    backGlass.position.set(0, 2.2, -2.36);
+    const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.65, 4.15), glassMat);
+    leftGlass.rotation.y = Math.PI / 2;
+    leftGlass.position.set(-3.04, 2.2, 0);
+    const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.65, 4.15), glassMat);
+    rightGlass.rotation.y = Math.PI / 2;
+    rightGlass.position.set(3.04, 2.2, 0);
+    bldgGroup.add(backGlass, leftGlass, rightGlass);
+
+    const solarMat = new THREE.MeshStandardMaterial({ color: '#172554', metalness: 0.85, roughness: 0.18 });
+    [-1.4, 1.4].forEach((sx) => {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.06, 1.15), solarMat);
+      panel.position.set(sx, 4.55, -0.7);
+      panel.rotation.x = 0.22;
+      bldgGroup.add(panel);
+    });
+
+    // Spinning Roof Gold Dimension Hypercube
+    const coreGroup = new THREE.Group();
+    coreGroup.position.set(0, 5.28, 0);
+    const outerCube = new THREE.Mesh(
+      new THREE.BoxGeometry(0.88, 0.88, 0.88),
+      new THREE.MeshStandardMaterial({ color: '#e4b85b', metalness: 0.9, roughness: 0.18, wireframe: true })
+    );
+    const innerCube = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.36, 0),
+      new THREE.MeshStandardMaterial({ color: '#fde68a', emissive: '#c59a3a', emissiveIntensity: 0.9, metalness: 0.8, roughness: 0.2 })
+    );
+    coreGroup.add(outerCube, innerCube);
+    bldgGroup.add(coreGroup);
+
+    // Subtle 2F Colleague Ambient Desks & Presence Mini-Badges
+    const deskMat = new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.4, roughness: 0.35 });
+    const ghostMat = new THREE.MeshPhysicalMaterial({
+      color: '#1e3a8a',
+      emissive: '#3b82f6',
+      emissiveIntensity: 0.35,
+      roughness: 0.22,
+      metalness: 0.7
+    });
+    const ghostBadges: THREE.Mesh[] = [];
+    [[-1.9, 2.35, -1.2], [1.4, 2.35, -1.2], [-1.6, 0.25, 0.7]].forEach(([dx, dy, dz]) => {
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.54), deskMat);
+      desk.position.set(dx, dy + 0.32, dz);
+      const mini = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.03), ghostMat);
+      mini.position.set(dx, dy + 0.95, dz);
+      bldgGroup.add(desk, mini);
+      ghostBadges.push(mini);
+    });
+
+    // 1F Lobby Holographic Pedestal & Light Beam
+    const pedestalGroup = new THREE.Group();
+    pedestalGroup.position.copy(LOBBY_ANCHOR);
+
+    const outerRingMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.82 });
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.024, 12, 48), outerRingMat);
+    outerRing.rotation.x = Math.PI / 2;
+    outerRing.position.y = 0.02;
+
+    const innerRingMat = new THREE.MeshBasicMaterial({ color: '#93c5fd', transparent: true, opacity: 0.68 });
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.018, 12, 36), innerRingMat);
+    innerRing.rotation.x = Math.PI / 2;
+    innerRing.position.y = 0.04;
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const lightBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.68, 1.85, 28, 1, true), beamMat);
+    lightBeam.position.y = 0.95;
+
+    // Expanding 1F shockwave ring triggered at dive arrival
+    const shockMat = new THREE.MeshBasicMaterial({
+      color: '#fde68a',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const shockRing = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.035, 10, 48), shockMat);
+    shockRing.rotation.x = Math.PI / 2;
+    shockRing.position.y = 0.06;
+
+    pedestalGroup.add(outerRing, innerRing, lightBeam, shockRing);
+    bldgGroup.add(pedestalGroup);
+
+    // Ensure full-resolution 1024x1520 canvases exist synchronously BEFORE CanvasTexture creation
+    if (!frontCanvasRef.current) {
+      frontCanvasRef.current = document.createElement('canvas');
+      frontCanvasRef.current.width = 1024;
+      frontCanvasRef.current.height = 1520;
+      void paintFrontCanvas(frontCanvasRef.current, employee, activeTier, null);
+    }
+    if (!backCanvasRef.current) {
+      backCanvasRef.current = document.createElement('canvas');
+      backCanvasRef.current.width = 1024;
+      backCanvasRef.current.height = 1520;
+      paintBackCanvas(backCanvasRef.current, employee, activeTier, 0);
+    }
+
+    const frontTex = new THREE.CanvasTexture(frontCanvasRef.current);
+    frontTex.colorSpace = THREE.SRGBColorSpace;
+    frontTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    frontTexRef.current = frontTex;
+
+    const backTex = new THREE.CanvasTexture(backCanvasRef.current);
+    backTex.colorSpace = THREE.SRGBColorSpace;
+    backTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    backTexRef.current = backTex;
+
+    // Hero Floating 3D Badge inside 1F Glass Lobby
+    const cardW = 0.92;
+    const cardH = 1.38;
+    const r = 0.07;
+    const cardShape = new THREE.Shape();
+    cardShape.moveTo(-cardW / 2 + r, -cardH / 2);
+    cardShape.lineTo(cardW / 2 - r, -cardH / 2);
+    cardShape.quadraticCurveTo(cardW / 2, -cardH / 2, cardW / 2, -cardH / 2 + r);
+    cardShape.lineTo(cardW / 2, cardH / 2 - r);
+    cardShape.quadraticCurveTo(cardW / 2, cardH / 2, cardW / 2 - r, cardH / 2);
+    cardShape.lineTo(-cardW / 2 + r, cardH / 2);
+    cardShape.quadraticCurveTo(-cardW / 2, cardH / 2, -cardW / 2, cardH / 2 - r);
+    cardShape.lineTo(-cardW / 2, -cardH / 2 + r);
+    cardShape.quadraticCurveTo(-cardW / 2, -cardH / 2, -cardW / 2 + r, -cardH / 2);
+
+    const badgeGeo = new THREE.ExtrudeGeometry(cardShape, {
+      depth: 0.036,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 3
+    });
+    badgeGeo.center();
+
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: '#1b3358',
+      metalness: 0.42,
+      roughness: 0.16,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+      iridescence: 0.65,
+      iridescenceIOR: 1.35
+    });
+    bodyMatRef.current = bodyMat;
+
+    const heroBadgeGroup = new THREE.Group();
+    heroBadgeGroup.position.set(LOBBY_ANCHOR.x, 1.18, LOBBY_ANCHOR.z);
+
+    const badgeCore = new THREE.Mesh(badgeGeo, bodyMat);
+    badgeCore.castShadow = true;
+    heroBadgeGroup.add(badgeCore);
+
+    const decalGeo = new THREE.PlaneGeometry(cardW - 0.03, cardH - 0.03);
+    const frontFaceMat = new THREE.MeshPhysicalMaterial({
+      map: frontTex,
+      roughness: 0.22,
+      metalness: 0.14,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.08
+    });
+    const frontMesh = new THREE.Mesh(decalGeo, frontFaceMat);
+    frontMesh.position.z = 0.035;
+    heroBadgeGroup.add(frontMesh);
+
+    const backFaceMat = new THREE.MeshPhysicalMaterial({
+      map: backTex,
+      roughness: 0.26,
+      metalness: 0.14,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12
+    });
+    const backMesh = new THREE.Mesh(decalGeo, backFaceMat);
+    backMesh.rotation.y = Math.PI;
+    backMesh.position.z = -0.035;
+    heroBadgeGroup.add(backMesh);
+
+    // Clasp + Energy Tether rising to 1F Ceiling
+    const claspMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.92, roughness: 0.18 });
+    const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.08), claspMat);
+    clasp.position.set(0, cardH / 2 + 0.04, 0);
+    const tetherMat = new THREE.MeshBasicMaterial({
+      color: '#93c5fd',
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending
+    });
+    const ceilingTether = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.48, 0.008), tetherMat);
+    ceilingTether.position.set(0, cardH / 2 + 0.3, 0);
+    heroBadgeGroup.add(clasp, ceilingTether);
+
+    // Golden Laser Etch Sweep Beam across front face
+    const laserMat = new THREE.MeshBasicMaterial({
+      color: '#fde68a',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const laserBeam = new THREE.Mesh(new THREE.PlaneGeometry(cardW * 1.06, 0.07), laserMat);
+    laserBeam.position.z = 0.042;
+    heroBadgeGroup.add(laserBeam);
+
+    bldgGroup.add(heroBadgeGroup);
+    scene.add(bldgGroup);
+
+    // Rising Lobby Energy Particles
+    const PCOUNT = 96;
+    const pPos = new Float32Array(PCOUNT * 3);
+    const pSpeed = new Float32Array(PCOUNT);
+    for (let i = 0; i < PCOUNT; i += 1) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 0.25 + Math.random() * 0.72;
+      pPos[i * 3] = LOBBY_ANCHOR.x + Math.cos(ang) * rad;
+      pPos[i * 3 + 1] = 0.2 + Math.random() * 1.9;
+      pPos[i * 3 + 2] = LOBBY_ANCHOR.z + Math.sin(ang) * rad;
+      pSpeed[i] = 0.4 + Math.random() * 0.8;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    const pMat = new THREE.PointsMaterial({
+      color: '#60a5fa',
+      size: 0.05,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const particles = new THREE.Points(pGeo, pMat);
+    scene.add(particles);
+
+    const resizeObserver = new ResizeObserver(() => {
+      const nw = Math.max(300, container.clientWidth);
+      const nh = Math.max(240, container.clientHeight);
+      camera.aspect = nw / nh;
+      camera.updateProjectionMatrix();
+      renderer.setSize(nw, nh);
+    });
+    resizeObserver.observe(container);
+
+    const desiredPos = new THREE.Vector3();
+    const desiredTarget = new THREE.Vector3();
+    const colorCyan = new THREE.Color('#38bdf8');
+    const colorGold = new THREE.Color('#fbbf24');
+    const colorBlue = new THREE.Color('#3b82f6');
+    const workColor = new THREE.Color();
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let t = 0;
+    let currentFlipYaw = 0;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    const animate = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      t += dt;
+
+      const curPhase = phaseRef.current;
+      const pct01 = Math.max(0, Math.min(1, pctRef.current / 100));
+      const chg = Math.max(0, Math.min(1, chargeRef.current));
+      const isGolden = curPhase === 'diving' || curPhase === 'arrived' || pct01 >= 0.99 || chg > 0.35;
+
+      // Interpolate Lobby Energy Color (Cyan -> Gold)
+      workColor.copy(colorCyan).lerp(colorGold, isGolden ? 1 : pct01 * 0.55);
+      outerRingMat.color.copy(workColor);
+      innerRingMat.color.copy(workColor);
+      beamMat.color.copy(workColor);
+      tetherMat.color.copy(workColor);
+      pMat.color.copy(workColor);
+      rimMat.color.copy(colorBlue).lerp(colorGold, curPhase === 'diving' || curPhase === 'arrived' ? 0.85 : chg);
+      rimMat.emissive.copy(rimMat.color);
+
+      // Pedestal rotation & beam energy
+      const spinMult = curPhase === 'charging' ? 1 + chg * 4.5 : curPhase === 'diving' ? 3.5 : 1;
+      outerRing.rotation.z = t * 0.55 * spinMult;
+      innerRing.rotation.z = -t * 0.85 * spinMult;
+      beamMat.opacity = curPhase === 'diving' || curPhase === 'arrived' ? 0.28 : 0.1 + pct01 * 0.12 + chg * 0.18;
+
+      // Illuminate Lobby + HQ Interior on completion/charging/arrival
+      const heroGlow = curPhase === 'diving' || curPhase === 'arrived' ? 3.8 : 2.4 + pct01 * 1.4 + chg * 2.0;
+      lobbyHeroLight.intensity += (heroGlow - lobbyHeroLight.intensity) * 0.12;
+      lobbyHeroLight.color.lerp(workColor, 0.1);
+      upperLights.forEach((l) => {
+        const tgt = curPhase === 'diving' || curPhase === 'arrived' ? 3.4 : 1.3 + pct01 * 0.9;
+        l.intensity += (tgt - l.intensity) * 0.08;
+      });
+
+      // Roof hypercube & 2F ghost badges
+      coreGroup.rotation.y = t * 0.45;
+      coreGroup.rotation.x = Math.sin(t * 0.6) * 0.18;
+      coreGroup.position.y = 5.26 + Math.sin(t * 1.4) * 0.08;
+      ghostBadges.forEach((g, idx) => {
+        g.rotation.y = Math.sin(t * 0.7 + idx) * 0.35;
+      });
+
+      // Hero 1F Floating Badge animation + Laser Etch + Shockwave
+      const diveExtraSpin = diveStateRef.current.active && !reducedMotion
+        ? Math.sin(Math.min(1, diveStateRef.current.elapsed / 1.4) * Math.PI) * Math.PI * 2
+        : 0;
+      currentFlipYaw += (flipTargetRef.current - currentFlipYaw) * 0.12;
+      const idleSway = reducedMotion ? 0 : Math.sin(t * 1.05) * 0.16;
+      heroBadgeGroup.rotation.y = currentFlipYaw + idleSway + diveExtraSpin;
+      heroBadgeGroup.rotation.z = reducedMotion ? 0 : Math.sin(t * 0.9) * 0.025;
+      heroBadgeGroup.position.y = 1.18 + (reducedMotion ? 0 : Math.sin(t * 1.7) * 0.04);
+
+      if (etchAnimRef.current > 0) {
+        etchAnimRef.current = Math.max(0, etchAnimRef.current - dt * 2.2);
+        const p = 1 - etchAnimRef.current;
+        laserBeam.position.y = (0.5 - p) * (cardH * 0.92);
+        laserMat.opacity = Math.sin(p * Math.PI) * 0.92;
+      } else {
+        laserMat.opacity = 0;
+      }
+
+      if (diveStateRef.current.active) {
+        diveStateRef.current.elapsed += dt;
+        diveStateRef.current.shockProgress = Math.min(1, diveStateRef.current.elapsed / 1.1);
+        const sp = diveStateRef.current.shockProgress;
+        const scale = 1 + sp * 4.2;
+        shockRing.scale.set(scale, scale, 1);
+        shockMat.opacity = (1 - sp) * 0.88;
+        if (diveStateRef.current.elapsed > 1.55) {
+          diveStateRef.current.active = false;
+        }
+      } else {
+        shockMat.opacity = 0;
+      }
+
+      // Rising Lobby Energy Particles
+      const posAttr = pGeo.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      const speedMult = curPhase === 'charging' ? 2.8 : curPhase === 'diving' ? 3.2 : 1;
+      for (let i = 0; i < PCOUNT; i += 1) {
+        arr[i * 3 + 1] += dt * pSpeed[i] * speedMult;
+        if (arr[i * 3 + 1] > 2.15) {
+          arr[i * 3 + 1] = 0.22;
+        }
+      }
+      posAttr.needsUpdate = true;
+
+      // Camera Choreography (desktop left-dock offset vs mobile 9:16 portrait vs fullscreen arrival)
+      const isMobileViewport = container.clientWidth < 980;
+      const isDesktopDocked = !isMobileViewport && (curPhase === 'editing' || curPhase === 'charging');
+      const mView = mobileModeRef.current;
+      const mode = camModeRef.current;
+
+      if (curPhase === 'diving' || curPhase === 'arrived') {
+        if (mode === 'overview') {
+          desiredPos.set(isMobileViewport ? 12.2 : 9.8, isMobileViewport ? 8.8 : 7.6, isMobileViewport ? 12.8 : 10.6);
+          desiredTarget.set(0, 1.5, 0);
+        } else if (isMobileViewport) {
+          desiredPos.set(2.75, 1.44, 5.15);
+          desiredTarget.set(LOBBY_ANCHOR.x, 0.98, LOBBY_ANCHOR.z);
+        } else {
+          desiredPos.set(2.55, 1.42, 4.05);
+          desiredTarget.set(LOBBY_ANCHOR.x, 1.08, LOBBY_ANCHOR.z);
+        }
+      } else if (isMobileViewport) {
+        if (mode === 'overview') {
+          desiredPos.set(12.2, 9.0, 13.0);
+          desiredTarget.set(0, mView === 'sheet' ? 0.5 : 1.35, 0);
+        } else if (mode === 'badge') {
+          desiredPos.set(2.6, 1.44, 4.75);
+          desiredTarget.set(LOBBY_ANCHOR.x, mView === 'sheet' ? 0.62 : 0.96, LOBBY_ANCHOR.z);
+        } else if (mView === 'sheet' || mView === 'sheet-focused') {
+          // Shift target lower so 3D badge sits cleanly in upper ~36% above the Bottom Sheet
+          desiredPos.set(3.2, 1.82, 5.45);
+          desiredTarget.set(LOBBY_ANCHOR.x, 0.42, LOBBY_ANCHOR.z);
+        } else {
+          // Fullscreen 9:16 Intro Hero
+          desiredPos.set(3.05, 1.62, 5.25);
+          desiredTarget.set(LOBBY_ANCHOR.x, 0.9, LOBBY_ANCHOR.z);
+        }
+      } else if (mode === 'overview') {
+        desiredPos.set(9.8, 7.6, 10.6);
+        desiredTarget.set(isDesktopDocked ? -1.45 : 0, 1.75, 0.2);
+      } else if (mode === 'badge') {
+        desiredPos.set(2.25, 1.42, 3.45);
+        desiredTarget.set(isDesktopDocked ? LOBBY_ANCHOR.x - 0.72 : LOBBY_ANCHOR.x, 1.16, LOBBY_ANCHOR.z);
+      } else {
+        desiredPos.set(4.55, 2.35, 5.4);
+        desiredTarget.set(isDesktopDocked ? 0.05 : LOBBY_ANCHOR.x, 1.25, 0.78);
+      }
+
+      if (curPhase === 'charging') {
+        desiredPos.lerp(desiredTarget, 0.14 * chg);
+        if (!reducedMotion) {
+          desiredPos.x += Math.sin(now * 0.08) * 0.025 * chg;
+          desiredPos.y += Math.cos(now * 0.09) * 0.02 * chg;
+        }
+      }
+
+      const shouldGuide =
+        curPhase === 'diving' ||
+        curPhase === 'charging' ||
+        now < camControlRef.current.forceSnapUntil ||
+        !camControlRef.current.userInteracting;
+
+      if (shouldGuide) {
+        const lerpAlpha = reducedMotion ? 0.32 : curPhase === 'diving' ? 0.08 : 0.085;
+        camera.position.lerp(desiredPos, lerpAlpha);
+        controls.target.lerp(desiredTarget, lerpAlpha);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+      rafId = requestAnimationFrame(animate);
+    };
+
+    rafId = requestAnimationFrame(animate);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      controls.dispose();
+      pmrem.dispose();
+      envTex.dispose();
+      frontTex.dispose();
+      backTex.dispose();
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
+          obj.geometry?.dispose();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material?.dispose();
+        }
+      });
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+    };
+  }, []);
+
+  if (webglFailed) {
+    return (
+      <div className="onboard-hq-fallback">
+        <div style={{ textAlign: 'center', color: '#94a3b8' }}>维度总部 1F 入职大厅</div>
+      </div>
+    );
+  }
+
+  return <div ref={containerRef} className="onboard-hq-canvas-layer" aria-label="维度总部 1F 入职大厅视图" />;
+}

@@ -1,0 +1,16 @@
+services:
+  weidu-team-hr:
+    build: .
+    container_name: weidu-team-hr
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    environment:
+      PORT: 3100
+      NODE_ENV: production
+      DATA_DIR: /app/data
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Weidu@2026}
+      SEED_DEMO: ${SEED_DEMO:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    volumes:
+      - ./data:/app/data

@@ -1,0 +1,75 @@
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --wd-bg: #06070a;
+  --wd-bg-sky: radial-gradient(circle at 22% 0%, #0f1629 0%, #06070a 62%);
+  --wd-surface: #0c0e14;
+  --wd-surface-elevated: #12151f;
+  --wd-surface-subtle: #11141c;
+  --wd-surface-glass: rgb(11 13 19 / 0.78);
+  --wd-ink: #f4f6fb;
+  --wd-ink-secondary: #c4cad8;
+  --wd-ink-muted: #7e879c;
+  --wd-border: rgb(255 255 255 / 0.075);
+  --wd-border-strong: rgb(255 255 255 / 0.14);
+  --wd-top-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --wd-spotlight-color: rgb(96 165 250 / 0.18);
+
+  --wd-blue: #60a5fa;
+  --wd-blue-strong: #3b82f6;
+  --wd-blue-soft: rgb(59 130 246 / 0.14);
+  --wd-gold: #e4b85b;
+  --wd-gold-soft: rgb(228 184 91 / 0.12);
+
+  --wd-success: #4ade80;
+  --wd-success-bg: rgb(34 197 94 / 0.14);
+  --wd-warn: #fbbf24;
+  --wd-warn-bg: rgb(245 158 11 / 0.14);
+  --wd-danger: #f87171;
+  --wd-danger-bg: rgb(239 68 68 / 0.14);
+
+  --wd-radius-sm: 8px;
+  --wd-radius-md: 14px;
+  --wd-radius-lg: 18px;
+
+  --wd-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.55);
+  --wd-shadow-md: 0 14px 36px rgb(0 0 0 / 0.52);
+  --wd-shadow-lg: 0 28px 64px rgb(0 0 0 / 0.72);
+
+  --wd-font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --wd-font-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --wd-bg: #f7f8fb;
+  --wd-bg-sky: radial-gradient(circle at 20% 0%, #e9f0fb 0%, #f7f8fb 60%);
+  --wd-surface: #ffffff;
+  --wd-surface-elevated: #ffffff;
+  --wd-surface-subtle: #f2f4f8;
+  --wd-surface-glass: rgb(255 255 255 / 0.84);
+  --wd-ink: #0b0e16;
+  --wd-ink-secondary: #374151;
+  --wd-ink-muted: #6b7280;
+  --wd-border: rgb(15 23 42 / 0.08);
+  --wd-border-strong: rgb(15 23 42 / 0.16);
+  --wd-top-highlight: inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --wd-spotlight-color: rgb(37 99 235 / 0.12);
+
+  --wd-blue: #2563eb;
+  --wd-blue-strong: #1d4ed8;
+  --wd-blue-soft: rgb(37 99 235 / 0.1);
+  --wd-gold: #b8861e;
+  --wd-gold-soft: rgb(197 154 58 / 0.12);
+
+  --wd-success: #15803d;
+  --wd-success-bg: rgb(22 163 74 / 0.12);
+  --wd-warn: #b45309;
+  --wd-warn-bg: rgb(217 119 6 / 0.12);
+  --wd-danger: #b91c1c;
+  --wd-danger-bg: rgb(220 38 38 / 0.12);
+
+  --wd-shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05);
+  --wd-shadow-md: 0 10px 28px rgb(15 23 42 / 0.07);
+  --wd-shadow-lg: 0 22px 52px rgb(15 23 42 / 0.13);
+}
