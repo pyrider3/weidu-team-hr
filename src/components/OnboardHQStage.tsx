@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   loadPhotoElement,
@@ -42,11 +41,10 @@ export function OnboardHQStage({
   etchTrigger,
   phase,
   chargeProgress,
-  cameraMode,
+  cameraMode: _cameraMode,
   tierOverride,
   flipTrigger,
-  mobileViewMode = null,
-  onUserOrbit
+  mobileViewMode = null
 }: OnboardHQStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -60,12 +58,8 @@ export function OnboardHQStage({
   pctRef.current = completionPct;
   const chargeRef = useRef(chargeProgress);
   chargeRef.current = chargeProgress;
-  const camModeRef = useRef(cameraMode);
-  camModeRef.current = cameraMode;
   const mobileModeRef = useRef<OnboardMobileView>(mobileViewMode);
   mobileModeRef.current = mobileViewMode;
-  const onOrbitRef = useRef(onUserOrbit);
-  onOrbitRef.current = onUserOrbit;
 
   const frontCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -75,14 +69,11 @@ export function OnboardHQStage({
 
   const etchAnimRef = useRef(0);
   const flipTargetRef = useRef(0);
+  const flipKickRef = useRef(0);
   const diveStateRef = useRef<{ active: boolean; elapsed: number; shockProgress: number }>({
     active: false,
     elapsed: 0,
     shockProgress: 1
-  });
-  const camControlRef = useRef<{ userInteracting: boolean; forceSnapUntil: number }>({
-    userInteracting: false,
-    forceSnapUntil: 0
   });
 
   // Trigger laser etch sweep across card on input changes
@@ -92,22 +83,16 @@ export function OnboardHQStage({
     }
   }, [etchTrigger]);
 
-  // Trigger 180-deg flip
+  // Trigger 180-deg flip with spring kick
   useEffect(() => {
     if (flipTrigger > 0) {
       flipTargetRef.current = flipTargetRef.current === 0 ? Math.PI : 0;
+      flipKickRef.current = 3.2;
     }
   }, [flipTrigger]);
 
-  // Trigger camera reset when switching presets or mobile view transitions
-  useEffect(() => {
-    camControlRef.current.userInteracting = false;
-    camControlRef.current.forceSnapUntil = performance.now() + 1800;
-  }, [cameraMode, mobileViewMode]);
-
   useEffect(() => {
     if (phase === 'diving') {
-      camControlRef.current.userInteracting = false;
       diveStateRef.current = { active: true, elapsed: 0, shockProgress: 0 };
       flipTargetRef.current = 0;
     }
@@ -202,6 +187,7 @@ export function OnboardHQStage({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -209,20 +195,9 @@ export function OnboardHQStage({
     scene.fog = new THREE.FogExp2('#050812', 0.025);
 
     const camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 80);
-    // Start slightly aerial and glide toward the 1F Lobby
-    camera.position.set(10.8, 8.2, 11.6);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.065;
-    controls.minDistance = 2.0;
-    controls.maxDistance = 21;
-    controls.maxPolarAngle = Math.PI / 2 - 0.05;
-    controls.target.set(0.35, 1.35, 0.75);
-    controls.addEventListener('start', () => {
-      camControlRef.current.userInteracting = true;
-      onOrbitRef.current?.();
-    });
+    camera.position.set(4.8, 2.6, 6.4);
+    const currentLookAt = new THREE.Vector3(LOBBY_ANCHOR.x, 1.02, LOBBY_ANCHOR.z);
+    camera.lookAt(currentLookAt);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -513,19 +488,41 @@ export function OnboardHQStage({
     backMesh.position.z = -0.035;
     heroBadgeGroup.add(backMesh);
 
-    // Clasp + Energy Tether rising to 1F Ceiling
+    // Clasp + Dynamic Curved 3D Lanyard Ribbon to 1F Ceiling
     const claspMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.92, roughness: 0.18 });
     const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.08), claspMat);
     clasp.position.set(0, cardH / 2 + 0.04, 0);
+    heroBadgeGroup.add(clasp);
+
+    // Generous invisible hit plane so badge grabs cleanly on touch & mouse
+    const hitTargetMat = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
+    const hitTargetMesh = new THREE.Mesh(new THREE.PlaneGeometry(cardW * 1.42, cardH * 1.32), hitTargetMat);
+    heroBadgeGroup.add(hitTargetMesh);
+
     const tetherMat = new THREE.MeshBasicMaterial({
       color: '#93c5fd',
       transparent: true,
-      opacity: 0.55,
-      blending: THREE.AdditiveBlending
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
     });
-    const ceilingTether = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.48, 0.008), tetherMat);
-    ceilingTether.position.set(0, cardH / 2 + 0.3, 0);
-    heroBadgeGroup.add(clasp, ceilingTether);
+    const STRAP_SEGMENTS = 16;
+    const strapGeo = new THREE.BufferGeometry();
+    const strapPositions = new Float32Array((STRAP_SEGMENTS + 1) * 2 * 3);
+    const strapIndices: number[] = [];
+    for (let i = 0; i < STRAP_SEGMENTS; i += 1) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      strapIndices.push(a, b, c, b, d, c);
+    }
+    strapGeo.setAttribute('position', new THREE.BufferAttribute(strapPositions, 3));
+    strapGeo.setIndex(strapIndices);
+    const tetherMesh = new THREE.Mesh(strapGeo, tetherMat);
+    tetherMesh.frustumCulled = false;
+    bldgGroup.add(tetherMesh);
 
     // Golden Laser Etch Sweep Beam across front face
     const laserMat = new THREE.MeshBasicMaterial({
@@ -576,6 +573,149 @@ export function OnboardHQStage({
     });
     resizeObserver.observe(container);
 
+    // Tactile Badge-Only Drag & Spring-Damper Physics
+    const restCenter = new THREE.Vector3(LOBBY_ANCHOR.x, 1.18, LOBBY_ANCHOR.z);
+    const ceilingAnchor = new THREE.Vector3(LOBBY_ANCHOR.x, 2.18, LOBBY_ANCHOR.z);
+    const badgePos = restCenter.clone();
+    const badgeVel = new THREE.Vector3();
+    let twistAngle = 0;
+    let twistVel = 0;
+
+    let dragging = false;
+    let activePointerId = -1;
+    let downClientX = 0;
+    let downClientY = 0;
+    let dragMoved = false;
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const dragPlane = new THREE.Plane();
+    const camDir = new THREE.Vector3();
+    const grabOffset = new THREE.Vector3();
+    const dragTarget = restCenter.clone();
+    const prevHitPoint = new THREE.Vector3();
+    const hitPoint = new THREE.Vector3();
+    const prevDragPos = new THREE.Vector3();
+    const claspLocal = new THREE.Vector3(0, cardH / 2 + 0.08, 0);
+    const claspWorld = new THREE.Vector3();
+    const strapMid = new THREE.Vector3();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    const rightAxis = new THREE.Vector3(1, 0, 0);
+    const sideVec = new THREE.Vector3();
+    const tetherCurve = new THREE.QuadraticBezierCurve3(ceilingAnchor, strapMid, claspWorld);
+
+    const updatePointerNdc = (e: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (dragging) return;
+      updatePointerNdc(e);
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObject(heroBadgeGroup, true);
+      if (hits.length === 0) return;
+
+      dragging = true;
+      activePointerId = e.pointerId;
+      downClientX = e.clientX;
+      downClientY = e.clientY;
+      dragMoved = false;
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic events
+      }
+      renderer.domElement.style.cursor = 'grabbing';
+
+      camera.getWorldDirection(camDir);
+      dragPlane.setFromNormalAndCoplanarPoint(camDir.clone().negate(), badgePos);
+      if (raycaster.ray.intersectPlane(dragPlane, hitPoint)) {
+        grabOffset.copy(badgePos).sub(hitPoint);
+        prevHitPoint.copy(hitPoint);
+      } else {
+        grabOffset.set(0, 0, 0);
+        prevHitPoint.copy(badgePos);
+      }
+      dragTarget.copy(badgePos);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      updatePointerNdc(e);
+      raycaster.setFromCamera(pointerNdc, camera);
+
+      if (!dragging) {
+        const hits = raycaster.intersectObject(heroBadgeGroup, true);
+        renderer.domElement.style.cursor = hits.length > 0 ? 'grab' : 'default';
+        return;
+      }
+
+      if (e.pointerId !== activePointerId) return;
+      if (Math.hypot(e.clientX - downClientX, e.clientY - downClientY) > 6) {
+        dragMoved = true;
+      }
+
+      if (raycaster.ray.intersectPlane(dragPlane, hitPoint)) {
+        const rawPos = hitPoint.clone().add(grabOffset);
+        const delta = rawPos.sub(restCenter);
+        delta.x = THREE.MathUtils.clamp(delta.x, -1.05, 1.05);
+        delta.y = THREE.MathUtils.clamp(delta.y, -0.36, 0.42);
+        delta.z = THREE.MathUtils.clamp(delta.z, -0.45, 0.55);
+        dragTarget.copy(restCenter).add(delta);
+
+        twistVel = THREE.MathUtils.clamp(twistVel + (hitPoint.x - prevHitPoint.x) * 7.5, -14, 14);
+        prevHitPoint.copy(hitPoint);
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      if (!dragMoved) {
+        badgeVel.x += (Math.random() > 0.5 ? 1 : -1) * 1.1;
+        twistVel += 2.6;
+      }
+      dragging = false;
+      activePointerId = -1;
+      try {
+        renderer.domElement.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture release errors
+      }
+      updatePointerNdc(e);
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObject(heroBadgeGroup, true);
+      renderer.domElement.style.cursor = hits.length > 0 ? 'grab' : 'default';
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerUp);
+
+    const updateTetherGeometry = (activeYaw: number) => {
+      heroBadgeGroup.updateMatrix();
+      claspWorld.copy(claspLocal).applyMatrix4(heroBadgeGroup.matrix);
+      strapMid.copy(ceilingAnchor).lerp(claspWorld, 0.5);
+      strapMid.y -= 0.04;
+      strapMid.z += 0.04;
+
+      const pts = tetherCurve.getPoints(STRAP_SEGMENTS);
+      const halfW = 0.032;
+      for (let i = 0; i <= STRAP_SEGMENTS; i += 1) {
+        const frac = i / STRAP_SEGMENTS;
+        const p = pts[i];
+        sideVec.copy(rightAxis).applyAxisAngle(yAxis, activeYaw * frac).multiplyScalar(halfW);
+        strapPositions[i * 6] = p.x - sideVec.x;
+        strapPositions[i * 6 + 1] = p.y - sideVec.y;
+        strapPositions[i * 6 + 2] = p.z - sideVec.z;
+        strapPositions[i * 6 + 3] = p.x + sideVec.x;
+        strapPositions[i * 6 + 4] = p.y + sideVec.y;
+        strapPositions[i * 6 + 5] = p.z + sideVec.z;
+      }
+      strapGeo.attributes.position.needsUpdate = true;
+    };
+
     const desiredPos = new THREE.Vector3();
     const desiredTarget = new THREE.Vector3();
     const colorCyan = new THREE.Color('#38bdf8');
@@ -586,7 +726,6 @@ export function OnboardHQStage({
     let rafId = 0;
     let lastTime = performance.now();
     let t = 0;
-    let currentFlipYaw = 0;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     const animate = (now: number) => {
@@ -632,15 +771,50 @@ export function OnboardHQStage({
         g.rotation.y = Math.sin(t * 0.7 + idx) * 0.35;
       });
 
-      // Hero 1F Floating Badge animation + Laser Etch + Shockwave
+      // Hero 1F Floating Badge Drag + Spring Physics + Laser Etch + Shockwave
+      if (flipKickRef.current !== 0) {
+        twistVel += flipKickRef.current;
+        flipKickRef.current = 0;
+      }
+
       const diveExtraSpin = diveStateRef.current.active && !reducedMotion
         ? Math.sin(Math.min(1, diveStateRef.current.elapsed / 1.4) * Math.PI) * Math.PI * 2
         : 0;
-      currentFlipYaw += (flipTargetRef.current - currentFlipYaw) * 0.12;
-      const idleSway = reducedMotion ? 0 : Math.sin(t * 1.05) * 0.16;
-      heroBadgeGroup.rotation.y = currentFlipYaw + idleSway + diveExtraSpin;
-      heroBadgeGroup.rotation.z = reducedMotion ? 0 : Math.sin(t * 0.9) * 0.025;
-      heroBadgeGroup.position.y = 1.18 + (reducedMotion ? 0 : Math.sin(t * 1.7) * 0.04);
+      const floatY = reducedMotion ? 0 : Math.sin(t * 1.7) * 0.04;
+
+      if (dragging) {
+        prevDragPos.copy(badgePos);
+        badgePos.lerp(dragTarget, Math.min(1, dt * 18));
+        if (dt > 0.0001) {
+          badgeVel.copy(badgePos).sub(prevDragPos).divideScalar(dt).clampLength(0, 7.5);
+        }
+      } else {
+        const k = 28;
+        const damp = Math.exp(-4.6 * dt);
+        badgeVel.x = (badgeVel.x + (restCenter.x - badgePos.x) * k * dt) * damp;
+        badgeVel.y = (badgeVel.y + (restCenter.y + floatY - badgePos.y) * k * dt) * damp;
+        badgeVel.z = (badgeVel.z + (restCenter.z - badgePos.z) * k * dt) * damp;
+        badgePos.addScaledVector(badgeVel, dt);
+      }
+
+      const twistAccel = (flipTargetRef.current - twistAngle) * 14;
+      twistVel = (twistVel + twistAccel * dt) * Math.exp(-3.8 * dt);
+      twistAngle += twistVel * dt;
+
+      const idleSway = reducedMotion || dragging ? 0 : Math.sin(t * 1.05) * 0.14;
+      const dispX = badgePos.x - restCenter.x;
+      const dispZ = badgePos.z - restCenter.z;
+      const swingZ = THREE.MathUtils.clamp(
+        dispX * 0.36 + badgeVel.x * 0.04 + (reducedMotion || dragging ? 0 : Math.sin(t * 0.9) * 0.025),
+        -0.48,
+        0.48
+      );
+      const tiltX = THREE.MathUtils.clamp(-dispZ * 0.42 - badgeVel.z * 0.04, -0.42, 0.42);
+      const activeYaw = twistAngle + idleSway + diveExtraSpin;
+
+      heroBadgeGroup.position.copy(badgePos);
+      heroBadgeGroup.rotation.set(tiltX, activeYaw, swingZ);
+      updateTetherGeometry(activeYaw);
 
       if (etchAnimRef.current > 0) {
         etchAnimRef.current = Math.max(0, etchAnimRef.current - dt * 2.2);
@@ -677,17 +851,13 @@ export function OnboardHQStage({
       }
       posAttr.needsUpdate = true;
 
-      // Camera Choreography (desktop left-dock offset vs mobile 9:16 portrait vs fullscreen arrival)
+      // Locked Camera Choreography (auto-framing only; user cannot orbit/zoom the building)
       const isMobileViewport = container.clientWidth < 980;
       const isDesktopDocked = !isMobileViewport && (curPhase === 'editing' || curPhase === 'charging');
       const mView = mobileModeRef.current;
-      const mode = camModeRef.current;
 
       if (curPhase === 'diving' || curPhase === 'arrived') {
-        if (mode === 'overview') {
-          desiredPos.set(isMobileViewport ? 12.2 : 9.8, isMobileViewport ? 8.8 : 7.6, isMobileViewport ? 12.8 : 10.6);
-          desiredTarget.set(0, 1.5, 0);
-        } else if (isMobileViewport) {
+        if (isMobileViewport) {
           desiredPos.set(2.75, 1.44, 5.15);
           desiredTarget.set(LOBBY_ANCHOR.x, 0.98, LOBBY_ANCHOR.z);
         } else {
@@ -695,13 +865,7 @@ export function OnboardHQStage({
           desiredTarget.set(LOBBY_ANCHOR.x, 1.08, LOBBY_ANCHOR.z);
         }
       } else if (isMobileViewport) {
-        if (mode === 'overview') {
-          desiredPos.set(12.2, 9.0, 13.0);
-          desiredTarget.set(0, mView === 'sheet' ? 0.5 : 1.35, 0);
-        } else if (mode === 'badge') {
-          desiredPos.set(2.6, 1.44, 4.75);
-          desiredTarget.set(LOBBY_ANCHOR.x, mView === 'sheet' ? 0.62 : 0.96, LOBBY_ANCHOR.z);
-        } else if (mView === 'sheet' || mView === 'sheet-focused') {
+        if (mView === 'sheet' || mView === 'sheet-focused') {
           // Shift target lower so 3D badge sits cleanly in upper ~36% above the Bottom Sheet
           desiredPos.set(3.2, 1.82, 5.45);
           desiredTarget.set(LOBBY_ANCHOR.x, 0.42, LOBBY_ANCHOR.z);
@@ -710,12 +874,6 @@ export function OnboardHQStage({
           desiredPos.set(3.05, 1.62, 5.25);
           desiredTarget.set(LOBBY_ANCHOR.x, 0.9, LOBBY_ANCHOR.z);
         }
-      } else if (mode === 'overview') {
-        desiredPos.set(9.8, 7.6, 10.6);
-        desiredTarget.set(isDesktopDocked ? -1.45 : 0, 1.75, 0.2);
-      } else if (mode === 'badge') {
-        desiredPos.set(2.25, 1.42, 3.45);
-        desiredTarget.set(isDesktopDocked ? LOBBY_ANCHOR.x - 0.72 : LOBBY_ANCHOR.x, 1.16, LOBBY_ANCHOR.z);
       } else {
         desiredPos.set(4.55, 2.35, 5.4);
         desiredTarget.set(isDesktopDocked ? 0.05 : LOBBY_ANCHOR.x, 1.25, 0.78);
@@ -729,19 +887,11 @@ export function OnboardHQStage({
         }
       }
 
-      const shouldGuide =
-        curPhase === 'diving' ||
-        curPhase === 'charging' ||
-        now < camControlRef.current.forceSnapUntil ||
-        !camControlRef.current.userInteracting;
+      const lerpAlpha = reducedMotion ? 0.32 : curPhase === 'diving' ? 0.08 : 0.085;
+      camera.position.lerp(desiredPos, lerpAlpha);
+      currentLookAt.lerp(desiredTarget, lerpAlpha);
+      camera.lookAt(currentLookAt);
 
-      if (shouldGuide) {
-        const lerpAlpha = reducedMotion ? 0.32 : curPhase === 'diving' ? 0.08 : 0.085;
-        camera.position.lerp(desiredPos, lerpAlpha);
-        controls.target.lerp(desiredTarget, lerpAlpha);
-      }
-
-      controls.update();
       renderer.render(scene, camera);
       rafId = requestAnimationFrame(animate);
     };
@@ -751,11 +901,15 @@ export function OnboardHQStage({
     return () => {
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
-      controls.dispose();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerUp);
       pmrem.dispose();
       envTex.dispose();
       frontTex.dispose();
       backTex.dispose();
+      strapGeo.dispose();
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
           obj.geometry?.dispose();

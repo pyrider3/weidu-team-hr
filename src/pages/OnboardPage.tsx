@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, Building2, Camera, Download, Eye, Layers, LogIn, RotateCw, Sparkles, Zap
+  ArrowLeft, ArrowRight, Download, Layers, LogIn, RotateCw, Sparkles, Zap
 } from 'lucide-react';
 import { CustomSelect } from '../components/CustomSelect';
 import { DimensionLogo } from '../components/DimensionLogo';
@@ -414,27 +414,6 @@ export function OnboardPage({
           </div>
 
           <div className="onboard-hud-group">
-            <div className="hq3d-cam-bar" role="group" aria-label="总部视角切换">
-              {([
-                ['lobby', '1F 大厅', Building2],
-                ['overview', '总部全景', Eye],
-                ['badge', '近景', Camera]
-              ] as const).map(([id, label, Icon]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`hq3d-cam-btn${cameraMode === id ? ' is-active' : ''}`}
-                  onClick={() => {
-                    playClick();
-                    setCameraMode(id);
-                  }}
-                >
-                  <Icon size={12} style={{ marginRight: 4, verticalAlign: '-1px' }} />
-                  {label}
-                </button>
-              ))}
-            </div>
-
             <button
               type="button"
               className="hq3d-hud-pill"
@@ -649,7 +628,7 @@ export function OnboardPage({
                   加入维度 · 点亮 1F 坐标
                 </h1>
                 <p style={{ fontSize: 12.5, color: '#cbd5e1', marginTop: 2 }}>
-                  {invite.label} · 「{invite.defaultDepartment}」 · 可划屏环视大楼
+                  {invite.label} · 「{invite.defaultDepartment}」 · 按住可自由拖动
                 </p>
               </div>
             </div>
@@ -708,18 +687,6 @@ export function OnboardPage({
                 >
                   <RotateCw size={13} />
                   翻转
-                </button>
-                <button
-                  type="button"
-                  className="hq3d-hud-pill"
-                  style={{ cursor: 'pointer', padding: '7px 11px' }}
-                  onClick={() => {
-                    playClick();
-                    setCameraMode((prev) => (prev === 'overview' ? 'lobby' : 'overview'));
-                  }}
-                >
-                  <Eye size={13} />
-                  {cameraMode === 'overview' ? '1F 大厅' : '全景'}
                 </button>
               </div>
             </div>
