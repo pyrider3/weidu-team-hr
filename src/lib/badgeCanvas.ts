@@ -4,6 +4,57 @@ import type { EmployeeProfile } from '../types';
 
 export type BadgeTier = 'aurora' | 'obsidian' | 'frost';
 
+export type OnboardBadgeField =
+  | 'photo'
+  | 'name'
+  | 'gender'
+  | 'phone'
+  | 'birthDate'
+  | 'educationLevel'
+  | 'school'
+  | 'major'
+  | 'password';
+
+export interface BadgeInteractiveState {
+  activeField: OnboardBadgeField | null;
+  hoveredField?: OnboardBadgeField | null;
+  passwordLength?: number;
+  completionPct?: number;
+  nameEmpty?: boolean;
+  phoneEmpty?: boolean;
+  birthDateEmpty?: boolean;
+  schoolEmpty?: boolean;
+  majorEmpty?: boolean;
+}
+
+export const BADGE_SLOT_RECTS: Record<
+  OnboardBadgeField,
+  { x: number; y: number; w: number; h: number }
+> = {
+  photo: { x: 74, y: 248, w: 876, h: 500 },
+  name: { x: 64, y: 778, w: 636, h: 120 },
+  gender: { x: 718, y: 794, w: 232, h: 90 },
+  phone: { x: 64, y: 1024, w: 432, h: 118 },
+  birthDate: { x: 528, y: 1024, w: 432, h: 118 },
+  educationLevel: { x: 64, y: 1156, w: 432, h: 118 },
+  school: { x: 528, y: 1156, w: 432, h: 118 },
+  major: { x: 64, y: 1288, w: 432, h: 118 },
+  password: { x: 528, y: 1288, w: 432, h: 118 }
+};
+
+export function hitTestBadgeUv(u: number, v: number): OnboardBadgeField | null {
+  const cx = u * 1024;
+  const cy = (1 - v) * 1520;
+  for (const [field, r] of Object.entries(BADGE_SLOT_RECTS) as Array<
+    [OnboardBadgeField, { x: number; y: number; w: number; h: number }]
+  >) {
+    if (cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h) {
+      return field;
+    }
+  }
+  return null;
+}
+
 export const TIER_LABEL: Record<BadgeTier, string> = {
   aurora: '星曜全息黑金',
   obsidian: '拉丝黑曜钛',
@@ -64,7 +115,8 @@ export async function paintFrontCanvas(
   canvas: HTMLCanvasElement,
   employee: EmployeeProfile,
   tier: BadgeTier,
-  photoImg: HTMLImageElement | null
+  photoImg: HTMLImageElement | null,
+  interactive?: BadgeInteractiveState
 ): Promise<void> {
   const W = 1024;
   const H = 1520;
@@ -135,91 +187,291 @@ export async function paintFrontCanvas(
   ctx.fillText(serial, 795, 174);
   ctx.textAlign = 'left';
 
-  // Portrait frame
-  const photoX = 74;
-  const photoY = 266;
-  const photoW = 876;
-  const photoH = 540;
-  ctx.save();
-  drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, 40);
-  ctx.clip();
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(photoX, photoY, photoW, photoH);
-  if (photoImg) {
-    const scale = Math.max(photoW / photoImg.width, photoH / photoImg.height);
-    const dw = photoImg.width * scale;
-    const dh = photoImg.height * scale;
-    ctx.drawImage(photoImg, photoX + (photoW - dw) / 2, photoY + (photoH - dh) / 2, dw, dh);
-  } else {
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(photoX, photoY, photoW, photoH);
+  // Portrait frame & lower content (interactive mode vs standard static mode)
+  if (interactive) {
+    const drawSlotBox = (
+      r: { x: number; y: number; w: number; h: number },
+      field: OnboardBadgeField,
+      radius = 24,
+      dashedEmpty = false
+    ) => {
+      const isActive = interactive.activeField === field;
+      const isHovered = interactive.hoveredField === field;
+      ctx.save();
+      drawRoundedRectPath(ctx, r.x, r.y, r.w, r.h, radius);
+      ctx.fillStyle = isActive
+        ? 'rgba(56, 189, 248, 0.16)'
+        : isHovered
+          ? 'rgba(147, 197, 253, 0.10)'
+          : 'rgba(5, 8, 18, 0.34)';
+      ctx.fill();
+      if (dashedEmpty && !isActive && !isHovered) {
+        ctx.setLineDash([12, 10]);
+      }
+      if (isActive) {
+        ctx.shadowColor = tier === 'aurora' ? 'rgba(253, 230, 138, 0.7)' : 'rgba(56, 189, 248, 0.75)';
+        ctx.shadowBlur = 22;
+      }
+      ctx.strokeStyle = isActive
+        ? tier === 'aurora'
+          ? '#fde68a'
+          : '#38bdf8'
+        : isHovered
+          ? 'rgba(147, 197, 253, 0.72)'
+          : 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = isActive ? 5 : isHovered ? 3.5 : 2.5;
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const pr = BADGE_SLOT_RECTS.photo;
+    ctx.save();
+    drawRoundedRectPath(ctx, pr.x, pr.y, pr.w, pr.h, 36);
+    ctx.clip();
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
+    if (photoImg) {
+      const scale = Math.max(pr.w / photoImg.width, pr.h / photoImg.height);
+      const dw = photoImg.width * scale;
+      const dh = photoImg.height * scale;
+      ctx.drawImage(photoImg, pr.x + (pr.w - dw) / 2, pr.y + (pr.h - dh) / 2, dw, dh);
+    } else {
+      ctx.fillStyle = '#172236';
+      ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 200px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((employee.name || '新').slice(0, 1), pr.x + pr.w / 2, pr.y + pr.h / 2 - 10);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+    }
+    // Bottom-right photo action pill
+    ctx.fillStyle = 'rgba(5, 8, 18, 0.78)';
+    const chipW = photoImg ? 186 : 244;
+    const chipX = pr.x + pr.w - chipW - 22;
+    const chipY = pr.y + pr.h - 76;
+    drawRoundedRectPath(ctx, chipX, chipY, chipW, 54, 27);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = '700 220px "PingFang SC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((employee.name || '新').slice(0, 1), photoX + photoW / 2, photoY + photoH / 2);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-  }
-  ctx.restore();
-
-  drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, 40);
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // Name & Status
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 84px "PingFang SC", sans-serif';
-  ctx.fillText(employee.name || '新成员', 74, 915);
-
-  const roleLine =
-    employee.status === 'pending'
-      ? ''
-      : [employee.department, employee.jobTitle].filter((s) => s && s.trim()).join('  ·  ');
-  if (roleLine) {
-    ctx.fillStyle = tier === 'aurora' ? '#fde68a' : '#60a5fa';
-    ctx.font = '600 34px "PingFang SC", sans-serif';
-    ctx.fillText(roleLine, 74, 976);
-  }
-
-  const pillY = roleLine ? 1012 : 956;
-  ctx.fillStyle = 'rgba(255,255,255,0.1)';
-  drawRoundedRectPath(ctx, 74, pillY, 210, 52, 26);
-  ctx.fill();
-  ctx.fillStyle = '#4ade80';
-  ctx.beginPath();
-  ctx.arc(106, pillY + 26, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#f1f5f9';
-  ctx.font = '600 26px "PingFang SC", sans-serif';
-  ctx.fillText(statusMeta.label, 128, pillY + 35);
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(74, 1110);
-  ctx.lineTo(950, 1110);
-  ctx.stroke();
-
-  const rows: Array<[string, string]> = [
-    ['入职日期', employee.hireDate || '待审核'],
-    ['联系电话', employee.phone || '待填写'],
-    ['最高学历', `${employee.educationLevel} · ${employee.school || '待填写'}`],
-    ['专业 / 年龄', `${employee.major || '待填写'}${employee.age !== null ? ` · ${employee.age}岁` : ''}`]
-  ];
-  rows.forEach(([label, value], i) => {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const x = 74 + col * 450;
-    const y = 1185 + row * 140;
-    ctx.fillStyle = '#7e879c';
     ctx.font = '600 24px "PingFang SC", sans-serif';
-    ctx.fillText(label, x, y);
+    ctx.textAlign = 'center';
+    ctx.fillText(photoImg ? '更换照片' : '点击上传照片', chipX + chipW / 2, chipY + 36);
+    ctx.textAlign = 'left';
+    ctx.restore();
+    drawSlotBox(pr, 'photo', 36, !photoImg);
+
+    // Name & Gender slots
+    const nr = BADGE_SLOT_RECTS.name;
+    drawSlotBox(nr, 'name', 26, false);
+    ctx.save();
+    drawRoundedRectPath(ctx, nr.x, nr.y, nr.w, nr.h, 26);
+    ctx.clip();
+    ctx.fillStyle = interactive.nameEmpty ? 'rgba(226, 232, 240, 0.42)' : '#ffffff';
+    ctx.font = interactive.nameEmpty
+      ? '700 48px "PingFang SC", sans-serif'
+      : '800 66px "PingFang SC", sans-serif';
+    ctx.fillText(
+      interactive.nameEmpty ? '点击填写姓名 *' : (employee.name || '').slice(0, 10),
+      nr.x + 28,
+      nr.y + (interactive.nameEmpty ? 76 : 82)
+    );
+    ctx.restore();
+
+    const gr = BADGE_SLOT_RECTS.gender;
+    drawSlotBox(gr, 'gender', 24, false);
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '600 32px "PingFang SC", sans-serif';
-    ctx.fillText(String(value).slice(0, 18), x, y + 48);
-  });
+    ctx.font = '700 38px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${employee.gender}  ▾`, gr.x + gr.w / 2, gr.y + 58);
+    ctx.textAlign = 'left';
+
+    // Status pill & completion bar
+    const pillY = 922;
+    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    drawRoundedRectPath(ctx, 74, pillY, 210, 52, 26);
+    ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.arc(106, pillY + 26, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f1f5f9';
+    ctx.font = '600 26px "PingFang SC", sans-serif';
+    ctx.fillText(statusMeta.label, 128, pillY + 35);
+
+    const pct = Math.max(0, Math.min(100, interactive.completionPct ?? 0));
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    drawRoundedRectPath(ctx, 640, pillY + 18, 200, 16, 8);
+    ctx.fill();
+    const fillGrad = ctx.createLinearGradient(640, 0, 840, 0);
+    fillGrad.addColorStop(0, '#38bdf8');
+    fillGrad.addColorStop(1, '#fde68a');
+    ctx.fillStyle = fillGrad;
+    drawRoundedRectPath(ctx, 640, pillY + 18, Math.max(18, (200 * pct) / 100), 16, 8);
+    ctx.fill();
+    ctx.fillStyle = tier === 'aurora' ? '#fde68a' : '#93c5fd';
+    ctx.font = '700 28px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${pct}%`, 950, pillY + 36);
+    ctx.textAlign = 'left';
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(64, 1000);
+    ctx.lineTo(960, 1000);
+    ctx.stroke();
+
+    const interactiveCells: Array<{
+      field: OnboardBadgeField;
+      label: string;
+      value: string;
+      isEmpty: boolean;
+    }> = [
+      {
+        field: 'phone',
+        label: '联系电话 *',
+        value: interactive.phoneEmpty ? '点击填手机号' : employee.phone,
+        isEmpty: Boolean(interactive.phoneEmpty)
+      },
+      {
+        field: 'birthDate',
+        label: employee.age !== null ? `出生日期 * · ${employee.age}岁` : '出生日期 *',
+        value: interactive.birthDateEmpty ? '点击选日期' : employee.birthDate || '',
+        isEmpty: Boolean(interactive.birthDateEmpty)
+      },
+      {
+        field: 'educationLevel',
+        label: '最高学历 *',
+        value: `${employee.educationLevel}  ▾`,
+        isEmpty: false
+      },
+      {
+        field: 'school',
+        label: '毕业学校 *',
+        value: interactive.schoolEmpty ? '点击填学校' : employee.school,
+        isEmpty: Boolean(interactive.schoolEmpty)
+      },
+      {
+        field: 'major',
+        label: '所学专业 *',
+        value: interactive.majorEmpty ? '点击填专业' : employee.major,
+        isEmpty: Boolean(interactive.majorEmpty)
+      },
+      {
+        field: 'password',
+        label: '登录密码（≥6位）*',
+        value:
+          (interactive.passwordLength ?? 0) > 0
+            ? '●'.repeat(Math.min(10, interactive.passwordLength ?? 0))
+            : '点击设密码',
+        isEmpty: (interactive.passwordLength ?? 0) === 0
+      }
+    ];
+
+    interactiveCells.forEach((cell) => {
+      const r = BADGE_SLOT_RECTS[cell.field];
+      drawSlotBox(r, cell.field, 22, false);
+      ctx.save();
+      drawRoundedRectPath(ctx, r.x, r.y, r.w, r.h, 22);
+      ctx.clip();
+      ctx.fillStyle = interactive.activeField === cell.field ? '#fde68a' : '#93c5fd';
+      ctx.font = '600 24px "PingFang SC", sans-serif';
+      ctx.fillText(cell.label, r.x + 22, r.y + 38);
+      ctx.fillStyle = cell.isEmpty ? 'rgba(226, 232, 240, 0.42)' : '#ffffff';
+      ctx.font = '700 34px "PingFang SC", sans-serif';
+      ctx.fillText(String(cell.value).slice(0, 14), r.x + 22, r.y + 90);
+      ctx.restore();
+    });
+  } else {
+    const photoX = 74;
+    const photoY = 266;
+    const photoW = 876;
+    const photoH = 540;
+    ctx.save();
+    drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, 40);
+    ctx.clip();
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(photoX, photoY, photoW, photoH);
+    if (photoImg) {
+      const scale = Math.max(photoW / photoImg.width, photoH / photoImg.height);
+      const dw = photoImg.width * scale;
+      const dh = photoImg.height * scale;
+      ctx.drawImage(photoImg, photoX + (photoW - dw) / 2, photoY + (photoH - dh) / 2, dw, dh);
+    } else {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(photoX, photoY, photoW, photoH);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 220px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((employee.name || '新').slice(0, 1), photoX + photoW / 2, photoY + photoH / 2);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+    }
+    ctx.restore();
+
+    drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, 40);
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Name & Status
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 84px "PingFang SC", sans-serif';
+    ctx.fillText(employee.name || '新成员', 74, 915);
+
+    const roleLine =
+      employee.status === 'pending'
+        ? ''
+        : [employee.department, employee.jobTitle].filter((s) => s && s.trim()).join('  ·  ');
+    if (roleLine) {
+      ctx.fillStyle = tier === 'aurora' ? '#fde68a' : '#60a5fa';
+      ctx.font = '600 34px "PingFang SC", sans-serif';
+      ctx.fillText(roleLine, 74, 976);
+    }
+
+    const pillY = roleLine ? 1012 : 956;
+    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    drawRoundedRectPath(ctx, 74, pillY, 210, 52, 26);
+    ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.arc(106, pillY + 26, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f1f5f9';
+    ctx.font = '600 26px "PingFang SC", sans-serif';
+    ctx.fillText(statusMeta.label, 128, pillY + 35);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(74, 1110);
+    ctx.lineTo(950, 1110);
+    ctx.stroke();
+
+    const rows: Array<[string, string]> = [
+      ['入职日期', employee.hireDate || '待审核'],
+      ['联系电话', employee.phone || '待填写'],
+      ['最高学历', `${employee.educationLevel} · ${employee.school || '待填写'}`],
+      ['专业 / 年龄', `${employee.major || '待填写'}${employee.age !== null ? ` · ${employee.age}岁` : ''}`]
+    ];
+    rows.forEach(([label, value], i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = 74 + col * 450;
+      const y = 1185 + row * 140;
+      ctx.fillStyle = '#7e879c';
+      ctx.font = '600 24px "PingFang SC", sans-serif';
+      ctx.fillText(label, x, y);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '600 32px "PingFang SC", sans-serif';
+      ctx.fillText(String(value).slice(0, 18), x, y + 48);
+    });
+  }
 
   ctx.fillStyle = 'rgba(255,255,255,0.38)';
   ctx.font = '600 20px ui-monospace, monospace';

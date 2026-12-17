@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, Camera, Download, Layers, LogIn, RotateCw, Sparkles, Zap
+  ArrowLeft, ArrowRight, Check, Download, Layers, LogIn, RotateCw, Sparkles, X, Zap
 } from 'lucide-react';
-import { CustomSelect } from '../components/CustomSelect';
 import { DimensionLogo } from '../components/DimensionLogo';
 import {
   OnboardHQStage,
@@ -11,22 +10,41 @@ import {
 } from '../components/OnboardHQStage';
 import { triggerParticleBurst } from '../components/ParticleBurst';
 import { api } from '../lib/api';
-import { generateWelcomePosterDataUrl, TIER_LABEL, type BadgeTier } from '../lib/badgeCanvas';
+import {
+  generateWelcomePosterDataUrl,
+  TIER_LABEL,
+  type BadgeTier,
+  type OnboardBadgeField
+} from '../lib/badgeCanvas';
 import { computeAgeFromBirthDate, getTodayPlainDate } from '../lib/dates';
 import { EDUCATION_LEVELS } from '../lib/format';
-import { bindModernFormValidation } from '../lib/formValidation';
 import { playArrivalDrop, playClick, playFlip, playLaserEtch, startChargeHum } from '../lib/sound';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { navigateWithTransition } from '../lib/viewTransition';
 import type { AuthUser, EmployeeProfile, InviteLink } from '../types';
 
-const GENDER_OPTIONS = [
-  { value: '男', label: '男' },
-  { value: '女', label: '女' },
-  { value: '其他', label: '其他' }
+const GENDER_OPTIONS: Array<'男' | '女' | '其他'> = ['男', '女', '其他'];
+const FIELD_ORDER: Exclude<OnboardBadgeField, 'photo'>[] = [
+  'name',
+  'gender',
+  'phone',
+  'birthDate',
+  'educationLevel',
+  'school',
+  'major',
+  'password'
 ];
 
-const EDUCATION_OPTIONS = EDUCATION_LEVELS.map((lv) => ({ value: lv, label: lv }));
+const FIELD_META: Record<Exclude<OnboardBadgeField, 'photo'>, string> = {
+  name: '姓名 *',
+  gender: '性别 *',
+  phone: '联系电话（登录账号）*',
+  birthDate: '出生日期 *',
+  educationLevel: '最高学历 *',
+  school: '毕业学校 *',
+  major: '所学专业 *',
+  password: '登录密码（至少 6 位）*'
+};
 
 export function OnboardPage({
   onLoggedIn
@@ -36,8 +54,8 @@ export function OnboardPage({
   const { token = 'weidu-welcome' } = useParams();
   const navigate = useNavigate();
   const isMobile = useMediaQuery('(max-width: 980px)');
-  const formRef = useRef<HTMLFormElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const activeInputRef = useRef<HTMLInputElement>(null);
 
   const [invite, setInvite] = useState<InviteLink | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -55,11 +73,9 @@ export function OnboardPage({
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
 
-  // Unified Stage Mode: 'preview' (freely draggable 3D lanyard badge) vs 'edit' (integrated interactive glass badge)
-  const [stageMode, setStageMode] = useState<'preview' | 'edit'>(() =>
-    typeof window !== 'undefined' && window.innerWidth <= 980 ? 'preview' : 'edit'
-  );
-  const [badgeFlipped, setBadgeFlipped] = useState(false);
+  // Direct 3D Badge UV Selection State (no separate 2D card overlay)
+  const [activeField, setActiveField] = useState<OnboardBadgeField | null>(null);
+  const [fieldError, setFieldError] = useState('');
 
   // Stage & Ceremony State
   const [etchTrigger, setEtchTrigger] = useState(0);
@@ -101,17 +117,21 @@ export function OnboardPage({
   }, [token]);
 
   useEffect(() => {
-    if (!loading && invite && stageMode === 'edit') {
-      return bindModernFormValidation(formRef.current);
-    }
-    return undefined;
-  }, [loading, invite, stageMode]);
-
-  useEffect(() => {
     return () => {
       chargeCancelRef.current?.();
     };
   }, []);
+
+  useEffect(() => {
+    setFieldError('');
+    if (activeField && activeField !== 'gender' && activeField !== 'educationLevel' && activeField !== 'photo') {
+      const raf = requestAnimationFrame(() => {
+        activeInputRef.current?.focus();
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    return undefined;
+  }, [activeField]);
 
   const computedAge = computeAgeFromBirthDate(birthDate);
 
@@ -124,18 +144,31 @@ export function OnboardPage({
     }
   };
 
+  const requiredChecks = useMemo(
+    () => [
+      { field: 'name' as const, ok: Boolean(name.trim()), msg: '请填写您的真实姓名' },
+      { field: 'phone' as const, ok: /^1[3-9]\d{9}$/.test(phone.trim()), msg: '请输入正确的 11 位手机号码' },
+      { field: 'birthDate' as const, ok: Boolean(birthDate), msg: '请选择您的出生日期' },
+      { field: 'school' as const, ok: Boolean(school.trim()), msg: '请填写毕业学校名称' },
+      { field: 'major' as const, ok: Boolean(major.trim()), msg: '请填写所学专业' },
+      { field: 'password' as const, ok: password.length >= 6, msg: '请设置至少 6 位登录密码' }
+    ],
+    [name, phone, birthDate, school, major, password]
+  );
+
+  const filledRequiredCount = useMemo(
+    () => requiredChecks.filter((c) => c.ok).length,
+    [requiredChecks]
+  );
+  const allRequiredValid = filledRequiredCount === requiredChecks.length;
+
   const completionPct = useMemo(() => {
-    const checks = [
-      Boolean(name.trim()),
-      /^1[3-9]\d{9}$/.test(phone.trim()),
-      Boolean(birthDate),
-      Boolean(school.trim()),
-      Boolean(major.trim()),
-      password.length >= 6,
-      Boolean(photoFile)
-    ];
-    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
-  }, [name, phone, birthDate, school, major, password, photoFile]);
+    const total = requiredChecks.length + 1;
+    const filled = filledRequiredCount + (photoFile ? 1 : 0);
+    return Math.round((filled / total) * 100);
+  }, [requiredChecks.length, filledRequiredCount, photoFile]);
+
+  const findFirstMissing = () => requiredChecks.find((c) => !c.ok) ?? null;
 
   const previewEmployee = useMemo<EmployeeProfile>(() => {
     if (joinedResult) return joinedResult.employee;
@@ -194,14 +227,10 @@ export function OnboardPage({
     if (submittedLockRef.current) return;
     setSubmitError('');
 
-    const formEl = formRef.current;
-    if (formEl && !formEl.checkValidity()) {
-      formEl.reportValidity();
-      return;
-    }
-
-    if (!birthDate) {
-      setSubmitError('请选择出生日期');
+    const missing = findFirstMissing();
+    if (missing) {
+      setActiveField(missing.field);
+      setFieldError(missing.msg);
       return;
     }
 
@@ -224,7 +253,7 @@ export function OnboardPage({
         user: res.user,
         employee: res.employee
       });
-      setBadgeFlipped(false);
+      setActiveField(null);
       setPhase('diving');
       setShowDiveFlash(true);
       playArrivalDrop();
@@ -241,18 +270,9 @@ export function OnboardPage({
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    chargeCancelRef.current?.();
-    await executeOnboardingSubmit();
-  };
-
   const startHoldIgnite = () => {
     if (submitting || submittedLockRef.current || phase === 'diving' || phase === 'arrived') return;
-    const formEl = formRef.current;
-    if (formEl && !formEl.checkValidity()) {
-      return;
-    }
+    if (!allRequiredValid) return;
 
     chargeCancelRef.current?.();
     const hum = startChargeHum();
@@ -298,13 +318,49 @@ export function OnboardPage({
     setTierOverride(order[(order.indexOf(activeTier) + 1) % order.length]);
   };
 
-  const handleFlip = () => {
-    playFlip();
-    if (!isCeremonyMode && stageMode === 'edit') {
-      setBadgeFlipped((v) => !v);
-    } else {
-      setFlipTrigger((k) => k + 1);
+  const advanceFromField = (current: Exclude<OnboardBadgeField, 'photo'>) => {
+    if (current === 'phone' && phone.trim() && !/^1[3-9]\d{9}$/.test(phone.trim())) {
+      setFieldError('请输入正确的 11 位手机号码');
+      return;
     }
+    if (current === 'password' && password && password.length < 6) {
+      setFieldError('密码长度至少 6 位');
+      return;
+    }
+    playClick();
+    const idx = FIELD_ORDER.indexOf(current);
+    if (idx >= 0 && idx < FIELD_ORDER.length - 1) {
+      setActiveField(FIELD_ORDER[idx + 1]);
+      return;
+    }
+    const missing = findFirstMissing();
+    if (missing) {
+      setActiveField(missing.field);
+      setFieldError(missing.msg);
+    } else {
+      setActiveField(null);
+    }
+  };
+
+  const stepPrevField = (current: Exclude<OnboardBadgeField, 'photo'>) => {
+    playClick();
+    const idx = FIELD_ORDER.indexOf(current);
+    if (idx > 0) {
+      setActiveField(FIELD_ORDER[idx - 1]);
+    } else {
+      setActiveField(null);
+    }
+  };
+
+  const handleFieldFormSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeField || activeField === 'photo') return;
+    if (activeField === 'password' && allRequiredValid) {
+      chargeCancelRef.current?.();
+      void executeOnboardingSubmit();
+      return;
+    }
+    advanceFromField(activeField);
   };
 
   const handleSavePoster = async () => {
@@ -357,6 +413,7 @@ export function OnboardPage({
   }
 
   const isCeremonyMode = phase === 'diving' || phase === 'arrived';
+  const currentEditingField = activeField && activeField !== 'photo' ? activeField : null;
 
   return (
     <div className={`onboard-hq-shell${isCeremonyMode ? ' is-ceremony' : ''}`}>
@@ -368,34 +425,48 @@ export function OnboardPage({
         chargeProgress={chargeProgress}
         tierOverride={tierOverride}
         flipTrigger={flipTrigger}
-        hideHeroBadge={!isCeremonyMode && stageMode === 'edit'}
+        interactive={
+          !isCeremonyMode
+            ? {
+                activeField,
+                passwordLength: password.length,
+                completionPct,
+                nameEmpty: !name.trim(),
+                phoneEmpty: !phone.trim(),
+                birthDateEmpty: !birthDate,
+                schoolEmpty: !school.trim(),
+                majorEmpty: !major.trim()
+              }
+            : undefined
+        }
+        onSelectField={(field) => {
+          if (field) playClick();
+          setActiveField(field);
+        }}
+        onPhotoTap={() => {
+          playClick();
+          photoInputRef.current?.click();
+        }}
+      />
+
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={handlePhotoChange}
+        aria-label="上传个人照片"
+        style={{ position: 'fixed', top: -200, left: -200, opacity: 0, width: 1, height: 1, pointerEvents: 'none' }}
       />
 
       {showDiveFlash ? <div className="onboard-dive-flash" aria-hidden="true" /> : null}
 
-      {/* Unified Top Floating HUD Bar */}
+      {/* Minimal Top Floating HUD */}
       <header className="onboard-hud-bar">
         <div className="onboard-hud-group">
-          {!isCeremonyMode && stageMode === 'edit' ? (
-            <button
-              type="button"
-              className="hq3d-hud-pill"
-              style={{ cursor: 'pointer' }}
-              onClick={() => {
-                playClick();
-                setBadgeFlipped(false);
-                setStageMode('preview');
-              }}
-            >
-              <ArrowLeft size={13} />
-              拖动预览
-            </button>
-          ) : (
-            <span className="hq3d-hud-pill">
-              <span className="iso-live-dot" />
-              <strong>DIMENSION HQ · 1F 大厅</strong>
-            </span>
-          )}
+          <span className="hq3d-hud-pill">
+            <span className="iso-live-dot" />
+            <strong>DIMENSION HQ · 1F 大厅</strong>
+          </span>
         </div>
 
         <div className="onboard-hud-group">
@@ -404,7 +475,11 @@ export function OnboardPage({
             className="hq3d-hud-pill"
             aria-label="翻转背面"
             style={{ cursor: 'pointer' }}
-            onClick={handleFlip}
+            onClick={() => {
+              playFlip();
+              setActiveField(null);
+              setFlipTrigger((k) => k + 1);
+            }}
           >
             <RotateCw size={13} />
             <span>{isMobile ? '翻转' : '翻转背面'}</span>
@@ -431,361 +506,283 @@ export function OnboardPage({
         </div>
       </header>
 
-      {/* Preview Mode Bottom Floating CTA */}
-      {!isCeremonyMode && stageMode === 'preview' ? (
-        <section className="onboard-preview-cta" aria-label="维度总部入职邀请">
-          <div className="onboard-preview-cta-head">
-            <DimensionLogo size={34} />
-            <div>
-              <div className="mono onboard-preview-eyebrow">DIMENSION INVITATION</div>
-              <h1 className="onboard-preview-title">加入维度 · 点亮 1F 坐标</h1>
-              <p className="onboard-preview-sub">{invite.label} · 按住上方工牌可自由拖动</p>
+      {/* Bottom Compact Action Bar (idle when tapping directly on 3D badge) */}
+      {!isCeremonyMode && !currentEditingField ? (
+        <section className="onboard-float-bar" aria-label="入职交互提示与提交">
+          {submitError ? <div className="alert alert-error onboard-float-err">{submitError}</div> : null}
+
+          {allRequiredValid ? (
+            <button
+              type="button"
+              className="btn btn-primary ignite-btn"
+              disabled={submitting}
+              onClick={() => {
+                chargeCancelRef.current?.();
+                void executeOnboardingSubmit();
+              }}
+              onPointerDown={startHoldIgnite}
+              onPointerUp={releaseHoldIgnite}
+              onPointerLeave={releaseHoldIgnite}
+              onPointerCancel={releaseHoldIgnite}
+            >
+              <span className="ignite-charge-fill" style={{ width: `${Math.round(chargeProgress * 100)}%` }} aria-hidden="true" />
+              <span className="ignite-btn-inner">
+                <Zap size={16} />
+                {submitting
+                  ? '正在写入 1F 坐标…'
+                  : phase === 'charging'
+                    ? `能量注入中 ${Math.round(chargeProgress * 100)}% · 松手亦可提交`
+                    : '点亮 1F 坐标 · 提交入职'}
+                <ArrowRight size={16} />
+              </span>
+            </button>
+          ) : (
+            <div className="onboard-float-idle">
+              <div className="onboard-float-hint">
+                点选 3D 工牌任意项直接填写 · 按住可拖动
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ minHeight: 38, padding: '0 14px', whiteSpace: 'nowrap' }}
+                onClick={() => {
+                  playClick();
+                  const next = findFirstMissing()?.field ?? 'name';
+                  setActiveField(next);
+                }}
+              >
+                开始填写 ({filledRequiredCount}/6)
+                <ArrowRight size={14} />
+              </button>
             </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: '100%', minHeight: 46, fontSize: 15, fontWeight: 700 }}
-            onClick={() => {
-              playClick();
-              setBadgeFlipped(false);
-              setStageMode('edit');
-            }}
-          >
-            <Sparkles size={16} />
-            {completionPct > 0 ? `继续填写 · 已完成 ${completionPct}%` : '开启入驻 · 直接在工牌上填写'}
-            <ArrowRight size={16} />
-          </button>
+          )}
         </section>
       ) : null}
 
-      {/* Edit Mode: Integrated Translucent Glass Badge Form */}
-      {!isCeremonyMode && stageMode === 'edit' ? (
-        <main className="onboard-badge-stage">
-          <div className="onboard-badge-rig">
-            <div className="onboard-badge-strap" aria-hidden="true">
-              <span>DIMENSION · PASS</span>
-            </div>
-            <div className="onboard-badge-clasp" aria-hidden="true" />
+      {/* Minimal Single-Field Floating Editor Bar (writes directly onto 3D badge) */}
+      {!isCeremonyMode && currentEditingField ? (
+        <form
+          className="onboard-inline-dock"
+          onSubmit={handleFieldFormSubmit}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setActiveField(null);
+            }
+          }}
+          aria-label="工牌字段实时刻录栏"
+        >
+          <div className="onboard-inline-head">
+            <span className="onboard-inline-label">
+              <span className="iso-live-dot" />
+              {currentEditingField === 'birthDate' && computedAge !== null
+                ? `出生日期 * · ${computedAge}岁`
+                : FIELD_META[currentEditingField]}
+            </span>
 
-            <div className={`onboard-badge-flipper${badgeFlipped ? ' is-flipped' : ''}`}>
-              {/* Front Face: Interactive Frosted Credential Form */}
-              <form
-                ref={formRef}
-                onSubmit={handleSubmit}
-                data-tier={activeTier}
-                className={`onboard-badge-face is-front${phase === 'charging' ? ' is-charging' : ''}`}
-                aria-label="维度工牌入职登记表"
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="onboard-inline-mini-btn"
+                onClick={() => stepPrevField(currentEditingField)}
               >
-                <div className="onboard-badge-fx" aria-hidden="true">
-                  <div className="onboard-badge-grid-bg" />
-                  {etchTrigger > 0 ? <div key={etchTrigger} className="onboard-badge-laser" /> : null}
-                </div>
-
-                <div className="onboard-badge-slot" aria-hidden="true" />
-
-                {/* Top Header */}
-                <div className="onboard-badge-head">
-                  <div>
-                    <div className="onboard-badge-brand">DIMENSION</div>
-                    <div className="onboard-badge-tier">{TIER_LABEL[activeTier]}</div>
-                  </div>
-                  <span className="onboard-badge-serial">1F · 待铸号</span>
-                </div>
-
-                {/* Click-to-Upload Portrait Frame */}
-                <div className="onboard-badge-photo-wrap">
-                  <button
-                    type="button"
-                    className={`onboard-badge-photo${photoPreviewUrl ? ' has-photo' : ''}`}
-                    onClick={() => {
-                      playClick();
-                      photoInputRef.current?.click();
-                    }}
-                    aria-label="点击上传个人照片"
-                  >
-                    {photoPreviewUrl ? (
-                      <img src={photoPreviewUrl} alt="个人照片预览" />
-                    ) : (
-                      <span className="onboard-badge-photo-monogram">
-                        {(name.trim() || '新').slice(0, 1)}
-                      </span>
-                    )}
-                    <span className="onboard-badge-photo-chip">
-                      <Camera size={13} />
-                      {photoPreviewUrl ? '更换照片' : '点击上传个人照片'}
-                    </span>
-                  </button>
-                  <input
-                    ref={photoInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handlePhotoChange}
-                    style={{ position: 'absolute', opacity: 0, width: 1, height: 1, pointerEvents: 'none' }}
-                  />
-                </div>
-
-                {/* Integrated Name + Gender Row */}
-                <div className="onboard-badge-identity">
-                  <div className="onboard-badge-name-box">
-                    <input
-                      id="ob-name"
-                      name="name"
-                      type="text"
-                      className="badge-inline-name"
-                      required
-                      autoComplete="name"
-                      aria-label="姓名"
-                      placeholder="输入姓名 *"
-                      data-error="ob-name-err"
-                      value={name}
-                      onChange={(e) => {
-                        setName(e.target.value);
-                        triggerEtch();
-                      }}
-                    />
-                    <div id="ob-name-err" className="error-msg">请填写您的真实姓名。</div>
-                  </div>
-
-                  <div className="onboard-badge-gender-box">
-                    <CustomSelect
-                      id="ob-gender"
-                      name="gender"
-                      ariaLabel="性别"
-                      className="is-badge-select is-gender"
-                      value={gender}
-                      onChange={(val) => {
-                        setGender(val as '男' | '女' | '其他');
-                        triggerEtch();
-                      }}
-                      options={GENDER_OPTIONS}
-                    />
-                  </div>
-                </div>
-
-                {/* Status Pill + Etch Progress */}
-                <div className="onboard-badge-status-row">
-                  <span className="onboard-badge-status-pill">
-                    <span className="iso-live-dot" />
-                    待审核
-                  </span>
-                  <div className="onboard-badge-progress-wrap">
-                    <div className="onboard-badge-progress-track">
-                      <div className="onboard-badge-progress-fill" style={{ width: `${Math.max(4, completionPct)}%` }} />
-                    </div>
-                    <span className="tabular-nums">{completionPct}%</span>
-                  </div>
-                </div>
-
-                <div className="onboard-badge-divider" />
-
-                {submitError ? <div className="alert alert-error onboard-badge-alert">{submitError}</div> : null}
-
-                {/* 2-Column Etched Credential Fields */}
-                <div className="onboard-badge-fields">
-                  <div className="onboard-badge-cell">
-                    <label htmlFor="ob-phone">联系电话（登录账号）*</label>
-                    <input
-                      id="ob-phone"
-                      name="phone"
-                      type="tel"
-                      className="badge-inline-input"
-                      required
-                      pattern="1[3-9][0-9]{9}"
-                      autoComplete="tel"
-                      spellCheck={false}
-                      data-error="ob-phone-err"
-                      placeholder="11位手机号"
-                      value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value);
-                        triggerEtch();
-                      }}
-                    />
-                    <div id="ob-phone-err" className="error-msg">请输入 11 位手机号。</div>
-                  </div>
-
-                  <div className="onboard-badge-cell">
-                    <label htmlFor="ob-birth">
-                      出生日期 *{computedAge !== null ? ` · ${computedAge}岁` : ''}
-                    </label>
-                    <input
-                      id="ob-birth"
-                      name="birthDate"
-                      type="date"
-                      className="badge-inline-input"
-                      required
-                      max={getTodayPlainDate()}
-                      data-error="ob-birth-err"
-                      value={birthDate}
-                      onChange={(e) => {
-                        setBirthDate(e.target.value);
-                        triggerEtch();
-                      }}
-                    />
-                    <div id="ob-birth-err" className="error-msg">请选择出生日期。</div>
-                  </div>
-
-                  <div className="onboard-badge-cell">
-                    <label htmlFor="ob-edu">最高学历 *</label>
-                    <CustomSelect
-                      id="ob-edu"
-                      name="educationLevel"
-                      ariaLabel="最高学历"
-                      className="is-badge-select"
-                      value={educationLevel}
-                      onChange={(val) => {
-                        setEducationLevel(val);
-                        triggerEtch();
-                      }}
-                      options={EDUCATION_OPTIONS}
-                    />
-                  </div>
-
-                  <div className="onboard-badge-cell">
-                    <label htmlFor="ob-school">毕业学校 *</label>
-                    <input
-                      id="ob-school"
-                      name="school"
-                      type="text"
-                      className="badge-inline-input"
-                      required
-                      data-error="ob-school-err"
-                      placeholder="例如：清华大学"
-                      value={school}
-                      onChange={(e) => {
-                        setSchool(e.target.value);
-                        triggerEtch();
-                      }}
-                    />
-                    <div id="ob-school-err" className="error-msg">请填写毕业学校。</div>
-                  </div>
-
-                  <div className="onboard-badge-cell">
-                    <label htmlFor="ob-major">所学专业 *</label>
-                    <input
-                      id="ob-major"
-                      name="major"
-                      type="text"
-                      className="badge-inline-input"
-                      required
-                      data-error="ob-major-err"
-                      placeholder="例如：人工智能"
-                      value={major}
-                      onChange={(e) => {
-                        setMajor(e.target.value);
-                        triggerEtch();
-                      }}
-                    />
-                    <div id="ob-major-err" className="error-msg">请填写所学专业。</div>
-                  </div>
-
-                  <div className="onboard-badge-cell">
-                    <label htmlFor="ob-pwd">登录密码（至少 6 位）*</label>
-                    <div className="badge-inline-pwd-wrap">
-                      <input
-                        id="ob-pwd"
-                        name="password"
-                        type={showPwd ? 'text' : 'password'}
-                        className="badge-inline-input"
-                        required
-                        minLength={6}
-                        autoComplete="new-password"
-                        data-error="ob-pwd-err"
-                        placeholder="设置密码"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="badge-inline-pwd-btn"
-                        onClick={() => setShowPwd((v) => !v)}
-                      >
-                        {showPwd ? '隐藏' : '显示'}
-                      </button>
-                    </div>
-                    <div id="ob-pwd-err" className="error-msg">至少 6 位密码。</div>
-                  </div>
-                </div>
-
-                {/* Integrated Bottom Ignite CTA */}
-                <button
-                  type="submit"
-                  className="btn btn-primary ignite-btn onboard-badge-submit"
-                  disabled={submitting}
-                  onPointerDown={startHoldIgnite}
-                  onPointerUp={releaseHoldIgnite}
-                  onPointerLeave={releaseHoldIgnite}
-                  onPointerCancel={releaseHoldIgnite}
-                >
-                  <span className="ignite-charge-fill" style={{ width: `${Math.round(chargeProgress * 100)}%` }} aria-hidden="true" />
-                  <span className="ignite-btn-inner">
-                    <Zap size={16} />
-                    {submitting
-                      ? '正在写入 1F 坐标…'
-                      : phase === 'charging'
-                        ? `能量注入中 ${Math.round(chargeProgress * 100)}% · 松手亦可提交`
-                        : '点亮 1F 坐标 · 提交入职'}
-                    <ArrowRight size={16} />
-                  </span>
-                </button>
-
-                <div className="onboard-badge-foot">WEIDU DIMENSION OS // ACCESS CREDENTIAL</div>
-              </form>
-
-              {/* Back Face: Magnetic Stripe & Live Credential Verification */}
-              <div
-                data-tier={activeTier}
-                className="onboard-badge-face is-back"
-                aria-hidden={!badgeFlipped}
+                <ArrowLeft size={12} />
+                上一项
+              </button>
+              <button
+                type="button"
+                className="onboard-inline-mini-btn"
+                aria-label="完成收起"
+                onClick={() => {
+                  playClick();
+                  setActiveField(null);
+                }}
               >
-                <div className="onboard-badge-slot" aria-hidden="true" />
-                <div className="onboard-badge-magstripe" aria-hidden="true" />
-
-                <div className="onboard-badge-back-body">
-                  <div className="mono" style={{ fontSize: 11, color: '#93c5fd', fontWeight: 700, letterSpacing: '0.08em' }}>
-                    DIMENSION SECURITY CREDENTIAL
-                  </div>
-                  <div style={{ fontSize: 24, fontWeight: 800, color: '#ffffff', marginTop: 4 }}>
-                    维度入职待激活
-                  </div>
-                  <div style={{ fontSize: 13, color: '#e4b85b', fontWeight: 600, marginTop: 2 }}>
-                    维度团队官方数字身份凭证
-                  </div>
-
-                  <div className="onboard-badge-back-matrix" aria-hidden="true">
-                    {Array.from({ length: 25 }).map((_, i) => (
-                      <span
-                        key={i}
-                        className={(i + (name.length * 3) + (phone.length * 5)) % 3 !== 0 ? 'is-lit' : ''}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="onboard-badge-back-meta">
-                    <div><span>姓名 / 性别</span><strong>{name.trim() || '待填写'} · {gender}</strong></div>
-                    <div><span>出生日期</span><strong>{birthDate || '待选择'}{computedAge !== null ? ` (${computedAge}岁)` : ''}</strong></div>
-                    <div><span>学历 / 学校</span><strong>{educationLevel} · {school.trim() || '待填写'}</strong></div>
-                    <div><span>所学专业</span><strong>{major.trim() || '待填写'}</strong></div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ width: '100%', marginTop: 'auto' }}
-                    onClick={() => {
-                      playFlip();
-                      setBadgeFlipped(false);
-                    }}
-                  >
-                    <ArrowLeft size={15} />
-                    翻回正面继续填写
-                  </button>
-                </div>
-              </div>
+                <X size={12} />
+                收起
+              </button>
             </div>
           </div>
-        </main>
+
+          {fieldError ? <div className="onboard-inline-error">{fieldError}</div> : null}
+
+          {currentEditingField === 'gender' ? (
+            <div className="onboard-inline-pills" role="radiogroup" aria-label="性别">
+              {GENDER_OPTIONS.map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  role="radio"
+                  aria-checked={gender === opt}
+                  className={`onboard-inline-pill${gender === opt ? ' is-selected' : ''}`}
+                  onClick={() => {
+                    setGender(opt);
+                    triggerEtch();
+                    advanceFromField('gender');
+                  }}
+                >
+                  {gender === opt ? <Check size={13} /> : null}
+                  {opt}
+                </button>
+              ))}
+            </div>
+          ) : currentEditingField === 'educationLevel' ? (
+            <div className="onboard-inline-pills" role="radiogroup" aria-label="最高学历">
+              {EDUCATION_LEVELS.map((lv) => (
+                <button
+                  key={lv}
+                  type="button"
+                  role="radio"
+                  aria-checked={educationLevel === lv}
+                  className={`onboard-inline-pill${educationLevel === lv ? ' is-selected' : ''}`}
+                  onClick={() => {
+                    setEducationLevel(lv);
+                    triggerEtch();
+                    advanceFromField('educationLevel');
+                  }}
+                >
+                  {educationLevel === lv ? <Check size={13} /> : null}
+                  {lv}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="onboard-inline-row">
+              {currentEditingField === 'name' ? (
+                <input
+                  ref={activeInputRef}
+                  id="ob-name"
+                  name="name"
+                  type="text"
+                  className="onboard-inline-input"
+                  autoComplete="name"
+                  placeholder="输入真实姓名"
+                  value={name}
+                  onChange={(e) => {
+                    setFieldError('');
+                    setName(e.target.value);
+                    triggerEtch();
+                  }}
+                />
+              ) : null}
+
+              {currentEditingField === 'phone' ? (
+                <input
+                  ref={activeInputRef}
+                  id="ob-phone"
+                  name="phone"
+                  type="tel"
+                  className="onboard-inline-input"
+                  autoComplete="tel"
+                  spellCheck={false}
+                  placeholder="11 位中国大陆手机号"
+                  value={phone}
+                  onChange={(e) => {
+                    setFieldError('');
+                    setPhone(e.target.value);
+                    triggerEtch();
+                  }}
+                />
+              ) : null}
+
+              {currentEditingField === 'birthDate' ? (
+                <input
+                  ref={activeInputRef}
+                  id="ob-birth"
+                  name="birthDate"
+                  type="date"
+                  className="onboard-inline-input"
+                  max={getTodayPlainDate()}
+                  value={birthDate}
+                  onChange={(e) => {
+                    setFieldError('');
+                    setBirthDate(e.target.value);
+                    triggerEtch();
+                  }}
+                />
+              ) : null}
+
+              {currentEditingField === 'school' ? (
+                <input
+                  ref={activeInputRef}
+                  id="ob-school"
+                  name="school"
+                  type="text"
+                  className="onboard-inline-input"
+                  placeholder="例如：清华大学"
+                  value={school}
+                  onChange={(e) => {
+                    setFieldError('');
+                    setSchool(e.target.value);
+                    triggerEtch();
+                  }}
+                />
+              ) : null}
+
+              {currentEditingField === 'major' ? (
+                <input
+                  ref={activeInputRef}
+                  id="ob-major"
+                  name="major"
+                  type="text"
+                  className="onboard-inline-input"
+                  placeholder="例如：人工智能"
+                  value={major}
+                  onChange={(e) => {
+                    setFieldError('');
+                    setMajor(e.target.value);
+                    triggerEtch();
+                  }}
+                />
+              ) : null}
+
+              {currentEditingField === 'password' ? (
+                <div className="onboard-inline-pwd-box">
+                  <input
+                    ref={activeInputRef}
+                    id="ob-pwd"
+                    name="password"
+                    type={showPwd ? 'text' : 'password'}
+                    className="onboard-inline-input"
+                    autoComplete="new-password"
+                    placeholder="设置至少 6 位密码"
+                    value={password}
+                    onChange={(e) => {
+                      setFieldError('');
+                      setPassword(e.target.value);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    onClick={() => setShowPwd((v) => !v)}
+                  >
+                    {showPwd ? '隐藏' : '显示'}
+                  </button>
+                </div>
+              ) : null}
+
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                style={{ minHeight: 40, padding: '0 14px', whiteSpace: 'nowrap' }}
+                disabled={submitting}
+              >
+                {currentEditingField === 'password' && allRequiredValid ? (
+                  <>
+                    <Zap size={14} />
+                    点亮入职
+                  </>
+                ) : (
+                  <>
+                    下一项
+                    <ArrowRight size={14} />
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </form>
       ) : null}
 
       {/* Arrival Ceremony Overlays */}

@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
+  hitTestBadgeUv,
   loadPhotoElement,
   paintBackCanvas,
   paintFrontCanvas,
-  type BadgeTier
+  type BadgeInteractiveState,
+  type BadgeTier,
+  type OnboardBadgeField
 } from '../lib/badgeCanvas';
 import type { EmployeeProfile } from '../types';
 
@@ -19,12 +22,11 @@ interface OnboardHQStageProps {
   etchTrigger: number;
   phase: OnboardStagePhase;
   chargeProgress: number;
-  cameraMode?: OnboardCameraMode;
   tierOverride: BadgeTier | null;
   flipTrigger: number;
-  mobileViewMode?: OnboardMobileView;
-  hideHeroBadge?: boolean;
-  onUserOrbit?: () => void;
+  interactive?: BadgeInteractiveState;
+  onSelectField?: (field: OnboardBadgeField | null) => void;
+  onPhotoTap?: () => void;
 }
 
 const LOBBY_ANCHOR = new THREE.Vector3(1.42, 0.16, 0.95);
@@ -42,11 +44,11 @@ export function OnboardHQStage({
   etchTrigger,
   phase,
   chargeProgress,
-  cameraMode: _cameraMode,
   tierOverride,
   flipTrigger,
-  mobileViewMode: _mobileViewMode = null,
-  hideHeroBadge = false
+  interactive,
+  onSelectField,
+  onPhotoTap
 }: OnboardHQStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -60,8 +62,16 @@ export function OnboardHQStage({
   pctRef.current = completionPct;
   const chargeRef = useRef(chargeProgress);
   chargeRef.current = chargeProgress;
-  const hideBadgeRef = useRef(Boolean(hideHeroBadge));
-  hideBadgeRef.current = Boolean(hideHeroBadge);
+  const interactiveRef = useRef<BadgeInteractiveState | undefined>(interactive);
+  interactiveRef.current = interactive;
+  const onSelectFieldRef = useRef(onSelectField);
+  onSelectFieldRef.current = onSelectField;
+  const onPhotoTapRef = useRef(onPhotoTap);
+  onPhotoTapRef.current = onPhotoTap;
+  const hoveredFieldRef = useRef<OnboardBadgeField | null>(null);
+  const pendingPhotoTapRef = useRef(0);
+  const photoImgCacheRef = useRef<HTMLImageElement | null>(null);
+  const repaintFrontOnlyRef = useRef<() => void>(() => {});
 
   const frontCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -94,13 +104,19 @@ export function OnboardHQStage({
   }, [flipTrigger]);
 
   useEffect(() => {
+    if (interactive?.activeField) {
+      flipTargetRef.current = 0;
+    }
+  }, [interactive?.activeField]);
+
+  useEffect(() => {
     if (phase === 'diving') {
       diveStateRef.current = { active: true, elapsed: 0, shockProgress: 0 };
       flipTargetRef.current = 0;
     }
   }, [phase]);
 
-  // Repaint front & back 1024x1520 textures on employee / tier edits
+  // Repaint front & back 1024x1520 textures on employee / tier / interactive edits
   useEffect(() => {
     let alive = true;
     if (!frontCanvasRef.current) {
@@ -114,17 +130,48 @@ export function OnboardHQStage({
       backCanvasRef.current.height = 1520;
     }
 
+    const buildInteractivePayload = (): BadgeInteractiveState | undefined =>
+      interactive
+        ? {
+            ...interactive,
+            hoveredField: hoveredFieldRef.current
+          }
+        : undefined;
+
+    repaintFrontOnlyRef.current = () => {
+      if (!frontCanvasRef.current) return;
+      void paintFrontCanvas(
+        frontCanvasRef.current,
+        employee,
+        activeTier,
+        photoImgCacheRef.current,
+        interactiveRef.current ? { ...interactiveRef.current, hoveredField: hoveredFieldRef.current } : undefined
+      ).then(() => {
+        if (frontTexRef.current) frontTexRef.current.needsUpdate = true;
+      });
+    };
+
     paintBackCanvas(backCanvasRef.current, employee, activeTier, 0);
     if (backTexRef.current) backTexRef.current.needsUpdate = true;
 
     (async () => {
-      await paintFrontCanvas(frontCanvasRef.current!, employee, activeTier, null);
+      if (!employee.photoUrl) {
+        photoImgCacheRef.current = null;
+      }
+      await paintFrontCanvas(
+        frontCanvasRef.current!,
+        employee,
+        activeTier,
+        photoImgCacheRef.current,
+        buildInteractivePayload()
+      );
       if (frontTexRef.current) frontTexRef.current.needsUpdate = true;
 
       if (employee.photoUrl) {
         const img = await loadPhotoElement(employee.photoUrl);
         if (!alive || !img) return;
-        await paintFrontCanvas(frontCanvasRef.current!, employee, activeTier, img);
+        photoImgCacheRef.current = img;
+        await paintFrontCanvas(frontCanvasRef.current!, employee, activeTier, img, buildInteractivePayload());
         if (frontTexRef.current) frontTexRef.current.needsUpdate = true;
       }
 
@@ -164,7 +211,15 @@ export function OnboardHQStage({
     employee.major,
     employee.age,
     employee.gender,
-    activeTier
+    activeTier,
+    interactive?.activeField,
+    interactive?.passwordLength,
+    interactive?.completionPct,
+    interactive?.nameEmpty,
+    interactive?.phoneEmpty,
+    interactive?.birthDateEmpty,
+    interactive?.schoolEmpty,
+    interactive?.majorEmpty
   ]);
 
   // Initialize Three.js 3D HQ Lobby Scene
@@ -588,6 +643,10 @@ export function OnboardHQStage({
     let downClientX = 0;
     let downClientY = 0;
     let dragMoved = false;
+    let downOutside = false;
+    let downOutX = 0;
+    let downOutY = 0;
+    let downField: OnboardBadgeField | null = null;
 
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
@@ -612,13 +671,30 @@ export function OnboardHQStage({
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     };
 
+    const pickFrontSlot = (): OnboardBadgeField | null => {
+      if (!interactiveRef.current || Math.cos(twistAngle) <= 0.35) return null;
+      const frontHits = raycaster.intersectObject(frontMesh, false);
+      if (frontHits.length > 0 && frontHits[0].uv) {
+        return hitTestBadgeUv(frontHits[0].uv.x, frontHits[0].uv.y);
+      }
+      return null;
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      if (dragging || hideBadgeRef.current) return;
+      if (dragging) return;
       updatePointerNdc(e);
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObject(heroBadgeGroup, true);
-      if (hits.length === 0) return;
+      if (hits.length === 0) {
+        downOutside = true;
+        downOutX = e.clientX;
+        downOutY = e.clientY;
+        downField = null;
+        return;
+      }
 
+      downOutside = false;
+      downField = pickFrontSlot();
       dragging = true;
       activePointerId = e.pointerId;
       downClientX = e.clientX;
@@ -644,16 +720,17 @@ export function OnboardHQStage({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (hideBadgeRef.current && !dragging) {
-        renderer.domElement.style.cursor = 'default';
-        return;
-      }
       updatePointerNdc(e);
       raycaster.setFromCamera(pointerNdc, camera);
 
       if (!dragging) {
+        const slot = pickFrontSlot();
+        if (slot !== hoveredFieldRef.current) {
+          hoveredFieldRef.current = slot;
+          repaintFrontOnlyRef.current();
+        }
         const hits = raycaster.intersectObject(heroBadgeGroup, true);
-        renderer.domElement.style.cursor = hits.length > 0 ? 'grab' : 'default';
+        renderer.domElement.style.cursor = slot ? 'pointer' : hits.length > 0 ? 'grab' : 'default';
         return;
       }
 
@@ -676,13 +753,29 @@ export function OnboardHQStage({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (downOutside) {
+        downOutside = false;
+        if (Math.hypot(e.clientX - downOutX, e.clientY - downOutY) <= 6) {
+          onSelectFieldRef.current?.(null);
+        }
+        return;
+      }
       if (!dragging || e.pointerId !== activePointerId) return;
       if (!dragMoved) {
-        badgeVel.x += (Math.random() > 0.5 ? 1 : -1) * 1.1;
-        twistVel += 2.6;
+        if (downField === 'photo') {
+          pendingPhotoTapRef.current = performance.now();
+          badgeVel.z -= 0.45;
+        } else if (downField) {
+          onSelectFieldRef.current?.(downField);
+          badgeVel.z -= 0.45;
+        } else {
+          badgeVel.x += (Math.random() > 0.5 ? 1 : -1) * 1.1;
+          twistVel += 2.6;
+        }
       }
       dragging = false;
       activePointerId = -1;
+      downField = null;
       try {
         renderer.domElement.releasePointerCapture(e.pointerId);
       } catch {
@@ -690,14 +783,23 @@ export function OnboardHQStage({
       }
       updatePointerNdc(e);
       raycaster.setFromCamera(pointerNdc, camera);
+      const slot = pickFrontSlot();
       const hits = raycaster.intersectObject(heroBadgeGroup, true);
-      renderer.domElement.style.cursor = hits.length > 0 ? 'grab' : 'default';
+      renderer.domElement.style.cursor = slot ? 'pointer' : hits.length > 0 ? 'grab' : 'default';
+    };
+
+    const onCanvasClick = () => {
+      if (performance.now() - pendingPhotoTapRef.current < 400) {
+        pendingPhotoTapRef.current = 0;
+        onPhotoTapRef.current?.();
+      }
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerUp);
+    renderer.domElement.addEventListener('click', onCanvasClick);
 
     const updateTetherGeometry = (activeYaw: number) => {
       heroBadgeGroup.updateMatrix();
@@ -803,23 +905,28 @@ export function OnboardHQStage({
         badgePos.addScaledVector(badgeVel, dt);
       }
 
+      const hasActiveField = Boolean(interactiveRef.current?.activeField);
+      if (hasActiveField) {
+        flipTargetRef.current = 0;
+      }
+
       const twistAccel = (flipTargetRef.current - twistAngle) * 14;
       twistVel = (twistVel + twistAccel * dt) * Math.exp(-3.8 * dt);
       twistAngle += twistVel * dt;
 
-      const idleSway = reducedMotion || dragging ? 0 : Math.sin(t * 1.05) * 0.14;
+      const idleSway = reducedMotion || dragging || hasActiveField ? 0 : Math.sin(t * 1.05) * 0.14;
       const dispX = badgePos.x - restCenter.x;
       const dispZ = badgePos.z - restCenter.z;
       const swingZ = THREE.MathUtils.clamp(
-        dispX * 0.36 + badgeVel.x * 0.04 + (reducedMotion || dragging ? 0 : Math.sin(t * 0.9) * 0.025),
+        dispX * 0.36 + badgeVel.x * 0.04 + (reducedMotion || dragging || hasActiveField ? 0 : Math.sin(t * 0.9) * 0.025),
         -0.48,
         0.48
       );
       const tiltX = THREE.MathUtils.clamp(-dispZ * 0.42 - badgeVel.z * 0.04, -0.42, 0.42);
       const activeYaw = twistAngle + idleSway + diveExtraSpin;
 
-      heroBadgeGroup.visible = !hideBadgeRef.current;
-      tetherMesh.visible = !hideBadgeRef.current;
+      heroBadgeGroup.visible = true;
+      tetherMesh.visible = true;
       heroBadgeGroup.position.copy(badgePos);
       heroBadgeGroup.rotation.set(tiltX, activeYaw, swingZ);
       updateTetherGeometry(activeYaw);
@@ -871,11 +978,16 @@ export function OnboardHQStage({
           desiredTarget.set(LOBBY_ANCHOR.x, 1.08, LOBBY_ANCHOR.z);
         }
       } else if (isMobileViewport) {
-        desiredPos.set(3.05, 1.62, 5.25);
-        desiredTarget.set(LOBBY_ANCHOR.x, 0.9, LOBBY_ANCHOR.z);
+        if (hasActiveField) {
+          desiredPos.set(1.75, 1.32, 4.15);
+          desiredTarget.set(LOBBY_ANCHOR.x, 0.9, LOBBY_ANCHOR.z);
+        } else {
+          desiredPos.set(2.05, 1.38, 4.25);
+          desiredTarget.set(LOBBY_ANCHOR.x, 1.08, LOBBY_ANCHOR.z);
+        }
       } else {
-        desiredPos.set(3.45, 1.85, 5.35);
-        desiredTarget.set(LOBBY_ANCHOR.x, 1.05, LOBBY_ANCHOR.z);
+        desiredPos.set(2.05, 1.38, 3.85);
+        desiredTarget.set(LOBBY_ANCHOR.x, hasActiveField ? 1.02 : 1.12, LOBBY_ANCHOR.z);
       }
 
       if (curPhase === 'charging') {
@@ -904,6 +1016,7 @@ export function OnboardHQStage({
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerUp);
+      renderer.domElement.removeEventListener('click', onCanvasClick);
       pmrem.dispose();
       envTex.dispose();
       frontTex.dispose();
