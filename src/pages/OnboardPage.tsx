@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, Check, Download, Layers, LogIn, RotateCw, Sparkles, X, Zap
+  ArrowLeft, ArrowRight, Camera, Check, Download, LogIn, RotateCw, Sparkles, X, Zap
 } from 'lucide-react';
 import { DimensionLogo } from '../components/DimensionLogo';
 import {
@@ -12,7 +12,6 @@ import { triggerParticleBurst } from '../components/ParticleBurst';
 import { api } from '../lib/api';
 import {
   generateWelcomePosterDataUrl,
-  TIER_LABEL,
   type BadgeTier,
   type OnboardBadgeField
 } from '../lib/badgeCanvas';
@@ -24,7 +23,8 @@ import { navigateWithTransition } from '../lib/viewTransition';
 import type { AuthUser, EmployeeProfile, InviteLink } from '../types';
 
 const GENDER_OPTIONS: Array<'男' | '女' | '其他'> = ['男', '女', '其他'];
-const FIELD_ORDER: Exclude<OnboardBadgeField, 'photo'>[] = [
+const FIELD_ORDER: OnboardBadgeField[] = [
+  'photo',
   'name',
   'gender',
   'phone',
@@ -35,7 +35,8 @@ const FIELD_ORDER: Exclude<OnboardBadgeField, 'photo'>[] = [
   'password'
 ];
 
-const FIELD_META: Record<Exclude<OnboardBadgeField, 'photo'>, string> = {
+const FIELD_META: Record<OnboardBadgeField, string> = {
+  photo: '个人照片 *',
   name: '姓名 *',
   gender: '性别 *',
   phone: '联系电话（登录账号）*',
@@ -80,7 +81,6 @@ export function OnboardPage({
   // Stage & Ceremony State
   const [etchTrigger, setEtchTrigger] = useState(0);
   const [flipTrigger, setFlipTrigger] = useState(0);
-  const [tierOverride, setTierOverride] = useState<BadgeTier | null>(null);
   const [phase, setPhase] = useState<OnboardStagePhase>('editing');
   const [chargeProgress, setChargeProgress] = useState(0);
   const [showDiveFlash, setShowDiveFlash] = useState(false);
@@ -146,6 +146,7 @@ export function OnboardPage({
 
   const requiredChecks = useMemo(
     () => [
+      { field: 'photo' as const, ok: Boolean(photoFile), msg: '请先上传个人照片' },
       { field: 'name' as const, ok: Boolean(name.trim()), msg: '请填写您的真实姓名' },
       { field: 'phone' as const, ok: /^1[3-9]\d{9}$/.test(phone.trim()), msg: '请输入正确的 11 位手机号码' },
       { field: 'birthDate' as const, ok: Boolean(birthDate), msg: '请选择您的出生日期' },
@@ -153,7 +154,7 @@ export function OnboardPage({
       { field: 'major' as const, ok: Boolean(major.trim()), msg: '请填写所学专业' },
       { field: 'password' as const, ok: password.length >= 6, msg: '请设置至少 6 位登录密码' }
     ],
-    [name, phone, birthDate, school, major, password]
+    [photoFile, name, phone, birthDate, school, major, password]
   );
 
   const filledRequiredCount = useMemo(
@@ -162,11 +163,10 @@ export function OnboardPage({
   );
   const allRequiredValid = filledRequiredCount === requiredChecks.length;
 
-  const completionPct = useMemo(() => {
-    const total = requiredChecks.length + 1;
-    const filled = filledRequiredCount + (photoFile ? 1 : 0);
-    return Math.round((filled / total) * 100);
-  }, [requiredChecks.length, filledRequiredCount, photoFile]);
+  const completionPct = useMemo(
+    () => Math.round((filledRequiredCount / requiredChecks.length) * 100),
+    [requiredChecks.length, filledRequiredCount]
+  );
 
   const findFirstMissing = () => requiredChecks.find((c) => !c.ok) ?? null;
 
@@ -200,11 +200,10 @@ export function OnboardPage({
   }, [joinedResult, name, gender, photoPreviewUrl, phone, birthDate, computedAge, educationLevel, school, major, invite]);
 
   const activeTier: BadgeTier = useMemo(() => {
-    if (tierOverride) return tierOverride;
     if (phase === 'diving' || phase === 'arrived' || completionPct >= 100) return 'aurora';
     if (completionPct >= 65) return 'obsidian';
     return 'frost';
-  }, [tierOverride, phase, completionPct]);
+  }, [phase, completionPct]);
 
   const handlePhotoChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -218,9 +217,14 @@ export function OnboardPage({
       return;
     }
     setSubmitError('');
+    setFieldError('');
     setPhotoFile(file);
     setPhotoPreviewUrl(URL.createObjectURL(file));
     triggerEtch();
+    if (activeField === 'photo') {
+      const next = requiredChecks.find((c) => c.field !== 'photo' && !c.ok)?.field ?? null;
+      setActiveField(next);
+    }
   };
 
   const executeOnboardingSubmit = async () => {
@@ -312,13 +316,11 @@ export function OnboardPage({
     chargeCancelRef.current = null;
   };
 
-  const cycleTier = () => {
-    playClick();
-    const order: BadgeTier[] = ['frost', 'obsidian', 'aurora'];
-    setTierOverride(order[(order.indexOf(activeTier) + 1) % order.length]);
-  };
-
-  const advanceFromField = (current: Exclude<OnboardBadgeField, 'photo'>) => {
+  const advanceFromField = (current: OnboardBadgeField) => {
+    if (current === 'photo' && !photoFile) {
+      setFieldError('请先上传个人照片');
+      return;
+    }
     if (current === 'phone' && phone.trim() && !/^1[3-9]\d{9}$/.test(phone.trim())) {
       setFieldError('请输入正确的 11 位手机号码');
       return;
@@ -342,7 +344,7 @@ export function OnboardPage({
     }
   };
 
-  const stepPrevField = (current: Exclude<OnboardBadgeField, 'photo'>) => {
+  const stepPrevField = (current: OnboardBadgeField) => {
     playClick();
     const idx = FIELD_ORDER.indexOf(current);
     if (idx > 0) {
@@ -354,7 +356,7 @@ export function OnboardPage({
 
   const handleFieldFormSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!activeField || activeField === 'photo') return;
+    if (!activeField) return;
     if (activeField === 'password' && allRequiredValid) {
       chargeCancelRef.current?.();
       void executeOnboardingSubmit();
@@ -413,7 +415,7 @@ export function OnboardPage({
   }
 
   const isCeremonyMode = phase === 'diving' || phase === 'arrived';
-  const currentEditingField = activeField && activeField !== 'photo' ? activeField : null;
+  const currentEditingField = activeField;
 
   return (
     <div className={`onboard-hq-shell${isCeremonyMode ? ' is-ceremony' : ''}`}>
@@ -423,7 +425,7 @@ export function OnboardPage({
         etchTrigger={etchTrigger}
         phase={phase}
         chargeProgress={chargeProgress}
-        tierOverride={tierOverride}
+        tierOverride={null}
         flipTrigger={flipTrigger}
         interactive={
           !isCeremonyMode
@@ -485,18 +487,6 @@ export function OnboardPage({
             <span>{isMobile ? '翻转' : '翻转背面'}</span>
           </button>
 
-          {!isMobile ? (
-            <button
-              type="button"
-              className="hq3d-hud-pill"
-              style={{ cursor: 'pointer' }}
-              onClick={cycleTier}
-            >
-              <Layers size={13} />
-              {TIER_LABEL[activeTier]}
-            </button>
-          ) : null}
-
           {!isCeremonyMode ? (
             <Link to="/login" className="hq3d-hud-pill" style={{ color: '#e2e8f0' }} onClick={() => playClick()}>
               <LogIn size={13} />
@@ -547,11 +537,11 @@ export function OnboardPage({
                 style={{ minHeight: 38, padding: '0 14px', whiteSpace: 'nowrap' }}
                 onClick={() => {
                   playClick();
-                  const next = findFirstMissing()?.field ?? 'name';
+                  const next = findFirstMissing()?.field ?? 'photo';
                   setActiveField(next);
                 }}
               >
-                开始填写 ({filledRequiredCount}/6)
+                开始填写 ({filledRequiredCount}/{requiredChecks.length})
                 <ArrowRight size={14} />
               </button>
             </div>
@@ -606,7 +596,30 @@ export function OnboardPage({
 
           {fieldError ? <div className="onboard-inline-error">{fieldError}</div> : null}
 
-          {currentEditingField === 'gender' ? (
+          {currentEditingField === 'photo' ? (
+            <div className="onboard-inline-row">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1, minHeight: 40 }}
+                onClick={() => {
+                  playClick();
+                  photoInputRef.current?.click();
+                }}
+              >
+                <Camera size={15} />
+                {photoFile ? `已选：${photoFile.name.slice(0, 14)}（点击更换）` : '选择 / 拍摄个人照片 *'}
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                style={{ minHeight: 40, padding: '0 14px', whiteSpace: 'nowrap' }}
+              >
+                下一项
+                <ArrowRight size={14} />
+              </button>
+            </div>
+          ) : currentEditingField === 'gender' ? (
             <div className="onboard-inline-pills" role="radiogroup" aria-label="性别">
               {GENDER_OPTIONS.map((opt) => (
                 <button

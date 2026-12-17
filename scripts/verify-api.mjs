@@ -53,6 +53,24 @@ async function run() {
     assert.equal(invRes.status, 201);
     const { invite } = await invRes.json();
 
+    const noPhotoFd = new FormData();
+    noPhotoFd.append('name', '无照片测试');
+    noPhotoFd.append('gender', '男');
+    noPhotoFd.append('phone', '13700137007');
+    noPhotoFd.append('birthDate', '2000-01-01');
+    noPhotoFd.append('educationLevel', '本科');
+    noPhotoFd.append('school', '测试大学');
+    noPhotoFd.append('major', '计算机');
+    noPhotoFd.append('password', 'Test1234!');
+
+    const noPhotoRes = await fetch(`${baseUrl}/api/public/onboard/${invite.token}`, {
+      method: 'POST',
+      body: noPhotoFd
+    });
+    assert.equal(noPhotoRes.status, 400);
+    const noPhotoErr = await noPhotoRes.json();
+    assert.ok(String(noPhotoErr.error || '').includes('照片'));
+
     const badFd = new FormData();
     badFd.append('name', '非法图片测试');
     badFd.append('gender', '男');

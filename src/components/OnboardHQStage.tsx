@@ -299,10 +299,191 @@ export function OnboardHQStage({
     upperLights[2].position.set(-1.5, 1.6, 0.5);
     upperLights.forEach((l) => scene.add(l));
 
-    // Plinth & Grid
+    // --- Procedural Architectural & Skyline Textures ---
+    const createFloorTexture = () => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#121826';
+      ctx.fillRect(0, 0, 512, 512);
+      // Subtle slate stone speckles
+      for (let i = 0; i < 1600; i += 1) {
+        const sx = (i * 73) % 512;
+        const sy = (i * 137) % 512;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(148,163,184,0.035)' : 'rgba(15,23,42,0.18)';
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+      // Tile grout grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+      ctx.lineWidth = 2;
+      for (let p = 0; p <= 512; p += 128) {
+        ctx.beginPath();
+        ctx.moveTo(p, 0);
+        ctx.lineTo(p, 512);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, p);
+        ctx.lineTo(512, p);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(5, 4);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const createSkyBackdropTexture = () => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d')!;
+      const g = ctx.createLinearGradient(0, 0, 0, 512);
+      g.addColorStop(0, '#02050d');
+      g.addColorStop(0.55, '#071022');
+      g.addColorStop(0.84, '#0f1f3c');
+      g.addColorStop(1, '#1a2d4f');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 512, 512);
+      // Soft atmospheric horizon glow
+      const glow = ctx.createRadialGradient(260, 440, 20, 260, 440, 280);
+      glow.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+      glow.addColorStop(0.55, 'rgba(251, 191, 36, 0.06)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, 512, 512);
+      // Subtle crisp stars high in sky
+      for (let i = 0; i < 90; i += 1) {
+        const sx = (i * 197 + 41) % 512;
+        const sy = (i * 89 + 17) % 270;
+        const alpha = 0.2 + ((i * 29) % 5) * 0.12;
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha})`;
+        ctx.fillRect(sx, sy, i % 4 === 0 ? 2 : 1.2, i % 4 === 0 ? 2 : 1.2);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const createSkylineWindowTexture = () => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 512;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#070b14';
+      ctx.fillRect(0, 0, 256, 512);
+      const cols = 8;
+      const rows = 28;
+      const cw = 256 / cols;
+      const rh = 512 / rows;
+      for (let r = 1; r < rows - 1; r += 1) {
+        for (let col = 0; col < cols; col += 1) {
+          const hash = (r * 37 + col * 91 + r * col * 13) % 19;
+          if (hash < 6) {
+            const isWarm = hash === 1 || hash === 4;
+            ctx.fillStyle = isWarm
+              ? 'rgba(245, 200, 120, 0.85)'
+              : hash === 0
+                ? 'rgba(125, 211, 252, 0.85)'
+                : 'rgba(148, 163, 184, 0.45)';
+            ctx.fillRect(col * cw + 6, r * rh + 4, cw - 12, rh - 8);
+          }
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const createContactShadowTexture = () => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d')!;
+      const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 124);
+      g.addColorStop(0, 'rgba(2, 4, 10, 0.55)');
+      g.addColorStop(0.5, 'rgba(2, 4, 10, 0.22)');
+      g.addColorStop(1, 'rgba(2, 4, 10, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 256);
+      return new THREE.CanvasTexture(c);
+    };
+
+    const floorTex = createFloorTexture();
+    const skyTex = createSkyBackdropTexture();
+    const windowTex = createSkylineWindowTexture();
+    const shadowTex = createContactShadowTexture();
+
+    // Distant Twilight City Sky Backdrop & Illuminated Skyline
+    const skyBackdrop = new THREE.Mesh(
+      new THREE.PlaneGeometry(52, 28),
+      new THREE.MeshBasicMaterial({ map: skyTex, fog: false })
+    );
+    skyBackdrop.position.set(-3.5, 4.5, -26);
+    scene.add(skyBackdrop);
+
+    const skylineGroup = new THREE.Group();
+    const towerBaseMat = new THREE.MeshStandardMaterial({
+      color: '#0b1220',
+      emissive: '#ffffff',
+      emissiveMap: windowTex,
+      emissiveIntensity: 0.58,
+      roughness: 0.72,
+      metalness: 0.25
+    });
+    const beaconMatRed = new THREE.MeshBasicMaterial({ color: '#f43f5e', transparent: true, opacity: 0.85 });
+    const beaconMatGold = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.8 });
+    const towerSpecs: Array<[number, number, number, number, number, boolean?]> = [
+      [-12.5, -14.5, 1.8, 7.2, 1.8, true],
+      [-10.2, -11.5, 1.5, 5.4, 1.5],
+      [-8.4, -15.5, 2.2, 8.8, 2.0, true],
+      [-6.8, -9.2, 1.35, 4.4, 1.35],
+      [-5.3, -12.8, 1.75, 6.6, 1.6],
+      [-3.8, -16.8, 2.1, 9.2, 2.1, true],
+      [-2.4, -8.8, 1.25, 3.8, 1.25],
+      [-1.1, -11.8, 1.65, 5.9, 1.55],
+      [0.4, -15.0, 2.0, 7.9, 1.9, true],
+      [1.8, -9.6, 1.35, 4.6, 1.35],
+      [3.3, -13.2, 1.7, 6.8, 1.65],
+      [4.9, -10.8, 1.45, 5.1, 1.4],
+      [6.6, -15.6, 2.0, 8.1, 1.9, true],
+      [8.4, -11.4, 1.5, 5.3, 1.5],
+      [-9.4, -7.8, 1.15, 3.2, 1.1],
+      [-4.2, -7.4, 1.1, 2.9, 1.1],
+      [-0.2, -7.8, 1.2, 3.4, 1.15],
+      [2.6, -7.5, 1.15, 3.1, 1.15],
+      [5.8, -8.2, 1.3, 3.9, 1.2]
+    ];
+    const skylineBeacons: THREE.Mesh[] = [];
+    towerSpecs.forEach(([tx, tz, tw, th, td, hasBeacon], idx) => {
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), towerBaseMat);
+      tower.position.set(tx, th / 2 - 0.55, tz);
+      skylineGroup.add(tower);
+      if (hasBeacon) {
+        const spire = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.02, 0.04, 0.65, 6),
+          new THREE.MeshBasicMaterial({ color: '#475569' })
+        );
+        spire.position.set(tx, th - 0.25, tz);
+        const dot = new THREE.Mesh(
+          new THREE.SphereGeometry(0.075, 8, 8),
+          idx % 2 === 0 ? beaconMatRed : beaconMatGold
+        );
+        dot.position.set(tx, th + 0.08, tz);
+        skylineGroup.add(spire, dot);
+        skylineBeacons.push(dot);
+      }
+    });
+    scene.add(skylineGroup);
+
+    // Architectural Plinth & Ground Grid
     const plinth = new THREE.Mesh(
       new THREE.BoxGeometry(9.6, 0.5, 8.0),
-      new THREE.MeshStandardMaterial({ color: '#101522', metalness: 0.45, roughness: 0.42 })
+      new THREE.MeshStandardMaterial({ color: '#0e1420', metalness: 0.45, roughness: 0.48 })
     );
     plinth.position.y = -0.25;
     plinth.receiveShadow = true;
@@ -311,7 +492,7 @@ export function OnboardHQStage({
     const rimMat = new THREE.MeshStandardMaterial({
       color: '#3b82f6',
       emissive: '#3b82f6',
-      emissiveIntensity: 0.9
+      emissiveIntensity: 0.75
     });
     const rimStrip = new THREE.Mesh(new THREE.BoxGeometry(9.66, 0.06, 8.06), rimMat);
     rimStrip.position.y = -0.05;
@@ -321,38 +502,48 @@ export function OnboardHQStage({
     grid.position.y = -0.51;
     scene.add(grid);
 
-    // Trees
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.9 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.6 });
+    // Architectural Sculpted Courtyard Planters (dark slate pots + deep emerald foliage)
+    const potMat = new THREE.MeshStandardMaterial({ color: '#111827', metalness: 0.5, roughness: 0.4 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#3b281c', roughness: 0.9 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#14532d', roughness: 0.68 });
     [[-3.9, -2.7], [-3.9, 2.5], [3.9, -2.6], [3.9, 2.7]].forEach(([tx, tz]) => {
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.65, 8), trunkMat);
-      trunk.position.set(tx, 0.32, tz);
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.26, 0.34, 16), potMat);
+      pot.position.set(tx, 0.17, tz);
+      pot.castShadow = true;
+      pot.receiveShadow = true;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.55, 8), trunkMat);
+      trunk.position.set(tx, 0.55, tz);
       trunk.castShadow = true;
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), leafMat);
-      crown.position.set(tx, 0.9, tz);
+      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38, 1), leafMat);
+      crown.position.set(tx, 1.0, tz);
       crown.castShadow = true;
-      scene.add(trunk, crown);
+      scene.add(pot, trunk, crown);
     });
 
-    // 2-Story Dimension HQ Building
+    // 2-Story Dimension HQ Architectural Glass Atrium
     const bldgGroup = new THREE.Group();
-    const slabMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.5, roughness: 0.35 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#26201a', roughness: 0.72 });
-    const frameMat = new THREE.MeshStandardMaterial({ color: '#090d16', metalness: 0.8, roughness: 0.25 });
+    const slabMat = new THREE.MeshStandardMaterial({ color: '#161f30', metalness: 0.52, roughness: 0.38 });
+    const stoneFloorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      color: '#cbd5e1',
+      roughness: 0.48,
+      metalness: 0.14
+    });
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#090d16', metalness: 0.8, roughness: 0.28 });
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: '#93c5fd',
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.1,
       roughness: 0.08,
-      metalness: 0.1,
-      reflectivity: 0.9,
+      metalness: 0.08,
+      reflectivity: 0.65,
       side: THREE.DoubleSide
     });
 
-    const floor1 = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.16, 4.8), woodMat);
+    const floor1 = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.16, 4.8), stoneFloorMat);
     floor1.position.y = 0.08;
     floor1.receiveShadow = true;
-    const floor2 = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.16, 4.8), woodMat);
+    const floor2 = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.16, 4.8), slabMat);
     floor2.position.y = 2.2;
     floor2.castShadow = true;
     floor2.receiveShadow = true;
@@ -362,12 +553,36 @@ export function OnboardHQStage({
     roof.receiveShadow = true;
     bldgGroup.add(floor1, floor2, roof);
 
+    // Recessed Acoustic Ceiling Baffles & Architectural Cove Light Strips
+    const baffleMat = new THREE.MeshStandardMaterial({ color: '#0f1624', roughness: 0.72, metalness: 0.2 });
+    for (let bx = -2.6; bx <= 2.61; bx += 0.52) {
+      const baffle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 4.5), baffleMat);
+      baffle.position.set(bx, 2.09, 0);
+      bldgGroup.add(baffle);
+    }
+    const coveWarmMat = new THREE.MeshBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.55 });
+    const coveCoolMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.48 });
+    [-2.2, 2.2].forEach((cx, i) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.025, 4.35), i === 0 ? coveWarmMat : coveCoolMat);
+      strip.position.set(cx, 2.11, 0);
+      bldgGroup.add(strip);
+    });
+
+    // Curtain Wall Mullions & Columns
     [[-3.02, -2.32], [3.02, -2.32], [-3.02, 2.32], [3.02, 2.32], [0, -2.32], [0, 2.32]].forEach(([px, pz]) => {
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.14, 4.3, 0.14), frameMat);
       col.position.set(px, 2.18, pz);
       col.castShadow = true;
       bldgGroup.add(col);
     });
+    [-1.5, 1.5].forEach((mx) => {
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.05, 4.18, 0.06), frameMat);
+      mullion.position.set(mx, 2.2, -2.36);
+      bldgGroup.add(mullion);
+    });
+    const transom = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.06, 0.06), frameMat);
+    transom.position.set(0, 1.28, -2.36);
+    bldgGroup.add(transom);
 
     const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 4.15), glassMat);
     backGlass.position.set(0, 2.2, -2.36);
@@ -378,6 +593,31 @@ export function OnboardHQStage({
     rightGlass.rotation.y = Math.PI / 2;
     rightGlass.position.set(3.04, 2.2, 0);
     bldgGroup.add(backGlass, leftGlass, rightGlass);
+
+    // Architectural Left Feature Bench & Floating Dimension Emblem inside 1F Atrium
+    const loungeDesk = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.42, 0.62), potMat);
+    loungeDesk.position.set(-1.55, 0.37, -1.35);
+    loungeDesk.receiveShadow = true;
+    loungeDesk.castShadow = true;
+    const loungeAccent = new THREE.Mesh(
+      new THREE.BoxGeometry(1.38, 0.03, 0.64),
+      new THREE.MeshBasicMaterial({ color: '#c59a3a', transparent: true, opacity: 0.55 })
+    );
+    loungeAccent.position.set(-1.55, 0.18, -1.35);
+    bldgGroup.add(loungeDesk, loungeAccent);
+
+    const atriumEmblemGroup = new THREE.Group();
+    atriumEmblemGroup.position.set(-1.55, 1.12, -1.35);
+    const emblemOuter = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.42, 0.42),
+      new THREE.MeshStandardMaterial({ color: '#e4b85b', metalness: 0.85, roughness: 0.22, wireframe: true })
+    );
+    const emblemInner = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.18, 0),
+      new THREE.MeshStandardMaterial({ color: '#fde68a', emissive: '#c59a3a', emissiveIntensity: 0.75 })
+    );
+    atriumEmblemGroup.add(emblemOuter, emblemInner);
+    bldgGroup.add(atriumEmblemGroup);
 
     const solarMat = new THREE.MeshStandardMaterial({ color: '#172554', metalness: 0.85, roughness: 0.18 });
     [-1.4, 1.4].forEach((sx) => {
@@ -411,7 +651,7 @@ export function OnboardHQStage({
       metalness: 0.7
     });
     const ghostBadges: THREE.Mesh[] = [];
-    [[-1.9, 2.35, -1.2], [1.4, 2.35, -1.2], [-1.6, 0.25, 0.7]].forEach(([dx, dy, dz]) => {
+    [[-1.9, 2.35, -1.2], [1.4, 2.35, -1.2]].forEach(([dx, dy, dz]) => {
       const desk = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.54), deskMat);
       desk.position.set(dx, dy + 0.32, dz);
       const mini = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.03), ghostMat);
@@ -420,47 +660,23 @@ export function OnboardHQStage({
       ghostBadges.push(mini);
     });
 
-    // 1F Lobby Holographic Pedestal & Light Beam
+    // 1F Lobby Floor Contact Shadow + Dive Arrival Shockwave (no distracting blue rings)
     const pedestalGroup = new THREE.Group();
     pedestalGroup.position.copy(LOBBY_ANCHOR);
 
-    const outerRingMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.82 });
-    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.024, 12, 48), outerRingMat);
-    outerRing.rotation.x = Math.PI / 2;
-    outerRing.position.y = 0.02;
+    const floorShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.55, 1.55),
+      new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false
+      })
+    );
+    floorShadow.rotation.x = -Math.PI / 2;
+    floorShadow.position.y = 0.012;
 
-    const innerRingMat = new THREE.MeshBasicMaterial({ color: '#93c5fd', transparent: true, opacity: 0.68 });
-    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.018, 12, 36), innerRingMat);
-    innerRing.rotation.x = Math.PI / 2;
-    innerRing.position.y = 0.04;
-
-    // Vertical gradient alpha map so the holographic cone fades smoothly at top with no hard rim
-    const beamAlphaCanvas = document.createElement('canvas');
-    beamAlphaCanvas.width = 32;
-    beamAlphaCanvas.height = 256;
-    const beamCtx = beamAlphaCanvas.getContext('2d')!;
-    const beamGrad = beamCtx.createLinearGradient(0, 0, 0, 256);
-    beamGrad.addColorStop(0, '#000000');
-    beamGrad.addColorStop(0.28, '#404040');
-    beamGrad.addColorStop(0.68, '#b8b8b8');
-    beamGrad.addColorStop(1, '#ffffff');
-    beamCtx.fillStyle = beamGrad;
-    beamCtx.fillRect(0, 0, 32, 256);
-    const beamAlphaTex = new THREE.CanvasTexture(beamAlphaCanvas);
-
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: '#38bdf8',
-      alphaMap: beamAlphaTex,
-      transparent: true,
-      opacity: 0.08,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.BackSide
-    });
-    const lightBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.68, 1.85, 28, 1, true), beamMat);
-    lightBeam.position.y = 0.95;
-
-    // Expanding 1F shockwave ring triggered at dive arrival
+    // Expanding 1F shockwave ring triggered ONLY on dive arrival
     const shockMat = new THREE.MeshBasicMaterial({
       color: '#fde68a',
       transparent: true,
@@ -472,7 +688,7 @@ export function OnboardHQStage({
     shockRing.rotation.x = Math.PI / 2;
     shockRing.position.y = 0.06;
 
-    pedestalGroup.add(outerRing, innerRing, lightBeam, shockRing);
+    pedestalGroup.add(floorShadow, shockRing);
     bldgGroup.add(pedestalGroup);
 
     // Ensure full-resolution 1024x1520 canvases exist synchronously BEFORE CanvasTexture creation
@@ -628,28 +844,23 @@ export function OnboardHQStage({
     bldgGroup.add(heroBadgeGroup);
     scene.add(bldgGroup);
 
-    // Rising Lobby Energy Particles (outer halo, avoiding front card center)
-    const PCOUNT = 64;
+    // Background-Only Ambient Dust Motes (strictly behind badge plane)
+    const PCOUNT = 48;
     const pPos = new Float32Array(PCOUNT * 3);
     const pSpeed = new Float32Array(PCOUNT);
     for (let i = 0; i < PCOUNT; i += 1) {
-      const ang = Math.random() * Math.PI * 2;
-      const rad = 0.68 + Math.random() * 0.42;
-      const sinA = Math.sin(ang);
-      const cosA = Math.cos(ang);
-      const zOffset = sinA > 0.15 && Math.abs(cosA) < 0.72 ? -Math.abs(sinA) : sinA;
-      pPos[i * 3] = LOBBY_ANCHOR.x + cosA * rad;
-      pPos[i * 3 + 1] = 0.2 + Math.random() * 1.9;
-      pPos[i * 3 + 2] = LOBBY_ANCHOR.z + zOffset * rad;
-      pSpeed[i] = 0.4 + Math.random() * 0.8;
+      pPos[i * 3] = -2.4 + Math.random() * 5.2;
+      pPos[i * 3 + 1] = 0.25 + Math.random() * 1.85;
+      pPos[i * 3 + 2] = -2.0 + Math.random() * 2.15;
+      pSpeed[i] = 0.16 + Math.random() * 0.32;
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
     const pMat = new THREE.PointsMaterial({
-      color: '#60a5fa',
-      size: 0.032,
+      color: '#93c5fd',
+      size: 0.024,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.32,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
@@ -883,19 +1094,16 @@ export function OnboardHQStage({
 
       // Interpolate Lobby Energy Color (Cyan -> Gold)
       workColor.copy(colorCyan).lerp(colorGold, isGolden ? 1 : pct01 * 0.55);
-      outerRingMat.color.copy(workColor);
-      innerRingMat.color.copy(workColor);
-      beamMat.color.copy(workColor);
       tetherMat.color.copy(workColor);
       pMat.color.copy(workColor);
       rimMat.color.copy(colorBlue).lerp(colorGold, curPhase === 'diving' || curPhase === 'arrived' ? 0.85 : chg);
       rimMat.emissive.copy(rimMat.color);
 
-      // Pedestal rotation & beam energy
-      const spinMult = curPhase === 'charging' ? 1 + chg * 4.5 : curPhase === 'diving' ? 3.5 : 1;
-      outerRing.rotation.z = t * 0.55 * spinMult;
-      innerRing.rotation.z = -t * 0.85 * spinMult;
-      beamMat.opacity = curPhase === 'diving' || curPhase === 'arrived' ? 0.16 : 0.04 + pct01 * 0.03 + chg * 0.08;
+      // Gentle rooftop beacon pulse & interior Dimension emblem rotation
+      beaconMatRed.opacity = 0.55 + Math.sin(t * 2.4) * 0.35;
+      beaconMatGold.opacity = 0.5 + Math.cos(t * 1.9) * 0.3;
+      atriumEmblemGroup.rotation.y = t * 0.52;
+      atriumEmblemGroup.position.y = 1.12 + Math.sin(t * 1.5) * 0.04;
 
       // Illuminate Lobby + HQ Interior on completion/charging/arrival
       const heroGlow = curPhase === 'diving' || curPhase === 'arrived' ? 1.8 : 0.95 + pct01 * 0.55 + chg * 1.1;
@@ -1056,7 +1264,10 @@ export function OnboardHQStage({
       envTex.dispose();
       frontTex.dispose();
       backTex.dispose();
-      beamAlphaTex.dispose();
+      floorTex.dispose();
+      skyTex.dispose();
+      windowTex.dispose();
+      shadowTex.dispose();
       strapGeo.dispose();
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {

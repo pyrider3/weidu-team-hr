@@ -99,6 +99,11 @@ export function createPublicRouter(db, uploadDir) {
       return;
     }
 
+    if (!req.file) {
+      res.status(400).json({ error: '请上传个人照片' });
+      return;
+    }
+
     let savedPhoto = null;
     try {
       savedPhoto = saveValidatedPhoto(req.file, uploadDir);

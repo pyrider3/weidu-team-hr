@@ -167,11 +167,8 @@ export async function paintFrontCanvas(
 
   // Brand top row
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 34px "Inter", "PingFang SC", sans-serif';
-  ctx.fillText('DIMENSION', 74, 166);
-  ctx.fillStyle = tier === 'aurora' ? '#fde68a' : '#93c5fd';
-  ctx.font = '600 24px ui-monospace, monospace';
-  ctx.fillText(TIER_LABEL[tier], 74, 206);
+  ctx.font = '800 38px "Inter", "PingFang SC", sans-serif';
+  ctx.fillText('DIMENSION', 74, 174);
 
   // Serial pill
   const serial = employee.employeeNo || 'WD-PENDING';
@@ -238,6 +235,9 @@ export async function paintFrontCanvas(
     } else {
       ctx.fillStyle = '#0d1526';
       ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = '600 24px "PingFang SC", sans-serif';
+      ctx.fillText('个人照片 *', pr.x + 28, pr.y + 44);
       ctx.fillStyle = '#e2e8f0';
       ctx.font = '700 200px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
@@ -248,7 +248,7 @@ export async function paintFrontCanvas(
     }
     // Bottom-right photo action pill
     ctx.fillStyle = 'rgba(5, 8, 18, 0.78)';
-    const chipW = photoImg ? 186 : 244;
+    const chipW = photoImg ? 186 : 264;
     const chipX = pr.x + pr.w - chipW - 22;
     const chipY = pr.y + pr.h - 76;
     drawRoundedRectPath(ctx, chipX, chipY, chipW, 54, 27);
@@ -259,7 +259,7 @@ export async function paintFrontCanvas(
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '600 24px "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(photoImg ? '更换照片' : '点击上传照片', chipX + chipW / 2, chipY + 36);
+    ctx.fillText(photoImg ? '更换照片' : '点击上传照片 *', chipX + chipW / 2, chipY + 36);
     ctx.textAlign = 'left';
     ctx.restore();
     drawSlotBox(pr, 'photo', 36, !photoImg);
