@@ -243,7 +243,7 @@ export function OnboardHQStage({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.0;
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
@@ -275,13 +275,18 @@ export function OnboardHQStage({
     moonLight.shadow.bias = -0.0005;
     scene.add(moonLight);
 
-    const rimWarm = new THREE.DirectionalLight('#fde68a', 0.9);
-    rimWarm.position.set(7, 6, 8);
+    const rimWarm = new THREE.DirectionalLight('#fde68a', 0.55);
+    rimWarm.position.set(6, 4.5, -3);
     scene.add(rimWarm);
 
-    // Interior HQ lights + dedicated hero lobby light (offset slightly left/up to avoid hotspot glare on card face)
-    const lobbyHeroLight = new THREE.PointLight('#60a5fa', 2.8, 9.5);
-    lobbyHeroLight.position.set(LOBBY_ANCHOR.x - 0.95, 2.45, LOBBY_ANCHOR.z + 2.15);
+    // Subtle low-angle diffuse fill so card text is legible without overhead glare
+    const cardFill = new THREE.DirectionalLight('#dbeafe', 0.48);
+    cardFill.position.set(-2.2, -1.5, 5.2);
+    scene.add(cardFill);
+
+    // Atmospheric rear/pedestal glow behind the badge (never reflects off front face)
+    const lobbyHeroLight = new THREE.PointLight('#60a5fa', 1.1, 8.5);
+    lobbyHeroLight.position.set(LOBBY_ANCHOR.x, 0.38, LOBBY_ANCHOR.z - 0.85);
     scene.add(lobbyHeroLight);
 
     const upperLights = [
@@ -429,13 +434,28 @@ export function OnboardHQStage({
     innerRing.rotation.x = Math.PI / 2;
     innerRing.position.y = 0.04;
 
+    // Vertical gradient alpha map so the holographic cone fades smoothly at top with no hard rim
+    const beamAlphaCanvas = document.createElement('canvas');
+    beamAlphaCanvas.width = 32;
+    beamAlphaCanvas.height = 256;
+    const beamCtx = beamAlphaCanvas.getContext('2d')!;
+    const beamGrad = beamCtx.createLinearGradient(0, 0, 0, 256);
+    beamGrad.addColorStop(0, '#000000');
+    beamGrad.addColorStop(0.28, '#404040');
+    beamGrad.addColorStop(0.68, '#b8b8b8');
+    beamGrad.addColorStop(1, '#ffffff');
+    beamCtx.fillStyle = beamGrad;
+    beamCtx.fillRect(0, 0, 32, 256);
+    const beamAlphaTex = new THREE.CanvasTexture(beamAlphaCanvas);
+
     const beamMat = new THREE.MeshBasicMaterial({
       color: '#38bdf8',
+      alphaMap: beamAlphaTex,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.08,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide
+      side: THREE.BackSide
     });
     const lightBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.68, 1.85, 28, 1, true), beamMat);
     lightBeam.position.y = 0.95;
@@ -524,10 +544,11 @@ export function OnboardHQStage({
     const decalGeo = new THREE.PlaneGeometry(cardW - 0.03, cardH - 0.03);
     const frontFaceMat = new THREE.MeshPhysicalMaterial({
       map: frontTex,
-      roughness: 0.22,
-      metalness: 0.14,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.08
+      roughness: 0.56,
+      metalness: 0.04,
+      clearcoat: 0.1,
+      clearcoatRoughness: 0.55,
+      envMapIntensity: 0.25
     });
     const frontMesh = new THREE.Mesh(decalGeo, frontFaceMat);
     frontMesh.position.z = 0.035;
@@ -535,10 +556,11 @@ export function OnboardHQStage({
 
     const backFaceMat = new THREE.MeshPhysicalMaterial({
       map: backTex,
-      roughness: 0.26,
-      metalness: 0.14,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12
+      roughness: 0.56,
+      metalness: 0.04,
+      clearcoat: 0.1,
+      clearcoatRoughness: 0.55,
+      envMapIntensity: 0.25
     });
     const backMesh = new THREE.Mesh(decalGeo, backFaceMat);
     backMesh.rotation.y = Math.PI;
@@ -546,7 +568,7 @@ export function OnboardHQStage({
     heroBadgeGroup.add(backMesh);
 
     // Clasp + Dynamic Curved 3D Lanyard Ribbon to 1F Ceiling
-    const claspMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.92, roughness: 0.18 });
+    const claspMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.76, roughness: 0.34 });
     const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.08), claspMat);
     clasp.position.set(0, cardH / 2 + 0.04, 0);
     heroBadgeGroup.add(clasp);
@@ -596,25 +618,28 @@ export function OnboardHQStage({
     bldgGroup.add(heroBadgeGroup);
     scene.add(bldgGroup);
 
-    // Rising Lobby Energy Particles
-    const PCOUNT = 96;
+    // Rising Lobby Energy Particles (outer halo, avoiding front card center)
+    const PCOUNT = 64;
     const pPos = new Float32Array(PCOUNT * 3);
     const pSpeed = new Float32Array(PCOUNT);
     for (let i = 0; i < PCOUNT; i += 1) {
       const ang = Math.random() * Math.PI * 2;
-      const rad = 0.25 + Math.random() * 0.72;
-      pPos[i * 3] = LOBBY_ANCHOR.x + Math.cos(ang) * rad;
+      const rad = 0.68 + Math.random() * 0.42;
+      const sinA = Math.sin(ang);
+      const cosA = Math.cos(ang);
+      const zOffset = sinA > 0.15 && Math.abs(cosA) < 0.72 ? -Math.abs(sinA) : sinA;
+      pPos[i * 3] = LOBBY_ANCHOR.x + cosA * rad;
       pPos[i * 3 + 1] = 0.2 + Math.random() * 1.9;
-      pPos[i * 3 + 2] = LOBBY_ANCHOR.z + Math.sin(ang) * rad;
+      pPos[i * 3 + 2] = LOBBY_ANCHOR.z + zOffset * rad;
       pSpeed[i] = 0.4 + Math.random() * 0.8;
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
     const pMat = new THREE.PointsMaterial({
       color: '#60a5fa',
-      size: 0.05,
+      size: 0.032,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.45,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
@@ -860,10 +885,10 @@ export function OnboardHQStage({
       const spinMult = curPhase === 'charging' ? 1 + chg * 4.5 : curPhase === 'diving' ? 3.5 : 1;
       outerRing.rotation.z = t * 0.55 * spinMult;
       innerRing.rotation.z = -t * 0.85 * spinMult;
-      beamMat.opacity = curPhase === 'diving' || curPhase === 'arrived' ? 0.28 : 0.1 + pct01 * 0.12 + chg * 0.18;
+      beamMat.opacity = curPhase === 'diving' || curPhase === 'arrived' ? 0.22 : 0.07 + pct01 * 0.05 + chg * 0.12;
 
       // Illuminate Lobby + HQ Interior on completion/charging/arrival
-      const heroGlow = curPhase === 'diving' || curPhase === 'arrived' ? 3.8 : 2.4 + pct01 * 1.4 + chg * 2.0;
+      const heroGlow = curPhase === 'diving' || curPhase === 'arrived' ? 1.8 : 0.95 + pct01 * 0.55 + chg * 1.1;
       lobbyHeroLight.intensity += (heroGlow - lobbyHeroLight.intensity) * 0.12;
       lobbyHeroLight.color.lerp(workColor, 0.1);
       upperLights.forEach((l) => {
@@ -1021,6 +1046,7 @@ export function OnboardHQStage({
       envTex.dispose();
       frontTex.dispose();
       backTex.dispose();
+      beamAlphaTex.dispose();
       strapGeo.dispose();
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
