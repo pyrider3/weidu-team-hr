@@ -19,10 +19,11 @@ interface OnboardHQStageProps {
   etchTrigger: number;
   phase: OnboardStagePhase;
   chargeProgress: number;
-  cameraMode: OnboardCameraMode;
+  cameraMode?: OnboardCameraMode;
   tierOverride: BadgeTier | null;
   flipTrigger: number;
   mobileViewMode?: OnboardMobileView;
+  hideHeroBadge?: boolean;
   onUserOrbit?: () => void;
 }
 
@@ -44,7 +45,8 @@ export function OnboardHQStage({
   cameraMode: _cameraMode,
   tierOverride,
   flipTrigger,
-  mobileViewMode = null
+  mobileViewMode: _mobileViewMode = null,
+  hideHeroBadge = false
 }: OnboardHQStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -58,8 +60,8 @@ export function OnboardHQStage({
   pctRef.current = completionPct;
   const chargeRef = useRef(chargeProgress);
   chargeRef.current = chargeProgress;
-  const mobileModeRef = useRef<OnboardMobileView>(mobileViewMode);
-  mobileModeRef.current = mobileViewMode;
+  const hideBadgeRef = useRef(Boolean(hideHeroBadge));
+  hideBadgeRef.current = Boolean(hideHeroBadge);
 
   const frontCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -611,7 +613,7 @@ export function OnboardHQStage({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (dragging) return;
+      if (dragging || hideBadgeRef.current) return;
       updatePointerNdc(e);
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObject(heroBadgeGroup, true);
@@ -642,6 +644,10 @@ export function OnboardHQStage({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (hideBadgeRef.current && !dragging) {
+        renderer.domElement.style.cursor = 'default';
+        return;
+      }
       updatePointerNdc(e);
       raycaster.setFromCamera(pointerNdc, camera);
 
@@ -812,6 +818,8 @@ export function OnboardHQStage({
       const tiltX = THREE.MathUtils.clamp(-dispZ * 0.42 - badgeVel.z * 0.04, -0.42, 0.42);
       const activeYaw = twistAngle + idleSway + diveExtraSpin;
 
+      heroBadgeGroup.visible = !hideBadgeRef.current;
+      tetherMesh.visible = !hideBadgeRef.current;
       heroBadgeGroup.position.copy(badgePos);
       heroBadgeGroup.rotation.set(tiltX, activeYaw, swingZ);
       updateTetherGeometry(activeYaw);
@@ -851,10 +859,8 @@ export function OnboardHQStage({
       }
       posAttr.needsUpdate = true;
 
-      // Locked Camera Choreography (auto-framing only; user cannot orbit/zoom the building)
+      // Locked Camera Choreography (centered symmetrically on 1F Lobby)
       const isMobileViewport = container.clientWidth < 980;
-      const isDesktopDocked = !isMobileViewport && (curPhase === 'editing' || curPhase === 'charging');
-      const mView = mobileModeRef.current;
 
       if (curPhase === 'diving' || curPhase === 'arrived') {
         if (isMobileViewport) {
@@ -865,18 +871,11 @@ export function OnboardHQStage({
           desiredTarget.set(LOBBY_ANCHOR.x, 1.08, LOBBY_ANCHOR.z);
         }
       } else if (isMobileViewport) {
-        if (mView === 'sheet' || mView === 'sheet-focused') {
-          // Shift target lower so 3D badge sits cleanly in upper ~36% above the Bottom Sheet
-          desiredPos.set(3.2, 1.82, 5.45);
-          desiredTarget.set(LOBBY_ANCHOR.x, 0.42, LOBBY_ANCHOR.z);
-        } else {
-          // Fullscreen 9:16 Intro Hero
-          desiredPos.set(3.05, 1.62, 5.25);
-          desiredTarget.set(LOBBY_ANCHOR.x, 0.9, LOBBY_ANCHOR.z);
-        }
+        desiredPos.set(3.05, 1.62, 5.25);
+        desiredTarget.set(LOBBY_ANCHOR.x, 0.9, LOBBY_ANCHOR.z);
       } else {
-        desiredPos.set(4.55, 2.35, 5.4);
-        desiredTarget.set(isDesktopDocked ? 0.05 : LOBBY_ANCHOR.x, 1.25, 0.78);
+        desiredPos.set(3.45, 1.85, 5.35);
+        desiredTarget.set(LOBBY_ANCHOR.x, 1.05, LOBBY_ANCHOR.z);
       }
 
       if (curPhase === 'charging') {
