@@ -252,8 +252,8 @@ export function OnboardHQStage({
     scene.fog = new THREE.FogExp2('#050812', 0.025);
 
     const camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 80);
-    camera.position.set(4.8, 2.6, 6.4);
-    const currentLookAt = new THREE.Vector3(LOBBY_ANCHOR.x, 1.02, LOBBY_ANCHOR.z);
+    camera.position.set(LOBBY_ANCHOR.x, 1.28, 4.7);
+    const currentLookAt = new THREE.Vector3(LOBBY_ANCHOR.x, 1.08, LOBBY_ANCHOR.z);
     camera.lookAt(currentLookAt);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -286,7 +286,7 @@ export function OnboardHQStage({
 
     // Atmospheric rear/pedestal glow behind the badge (never reflects off front face)
     const lobbyHeroLight = new THREE.PointLight('#60a5fa', 1.1, 8.5);
-    lobbyHeroLight.position.set(LOBBY_ANCHOR.x, 0.38, LOBBY_ANCHOR.z - 0.85);
+    lobbyHeroLight.position.set(LOBBY_ANCHOR.x, 1.15, LOBBY_ANCHOR.z - 0.95);
     scene.add(lobbyHeroLight);
 
     const upperLights = [
@@ -418,12 +418,12 @@ export function OnboardHQStage({
     const windowTex = createSkylineWindowTexture();
     const shadowTex = createContactShadowTexture();
 
-    // Distant Twilight City Sky Backdrop & Illuminated Skyline
+    // Distant Twilight City Sky Backdrop & Illuminated Skyline (centered symmetrically on LOBBY_ANCHOR.x)
     const skyBackdrop = new THREE.Mesh(
       new THREE.PlaneGeometry(52, 28),
       new THREE.MeshBasicMaterial({ map: skyTex, fog: false })
     );
-    skyBackdrop.position.set(-3.5, 4.5, -26);
+    skyBackdrop.position.set(LOBBY_ANCHOR.x, 4.5, -26);
     scene.add(skyBackdrop);
 
     const skylineGroup = new THREE.Group();
@@ -438,25 +438,25 @@ export function OnboardHQStage({
     const beaconMatRed = new THREE.MeshBasicMaterial({ color: '#f43f5e', transparent: true, opacity: 0.85 });
     const beaconMatGold = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.8 });
     const towerSpecs: Array<[number, number, number, number, number, boolean?]> = [
-      [-12.5, -14.5, 1.8, 7.2, 1.8, true],
-      [-10.2, -11.5, 1.5, 5.4, 1.5],
-      [-8.4, -15.5, 2.2, 8.8, 2.0, true],
-      [-6.8, -9.2, 1.35, 4.4, 1.35],
-      [-5.3, -12.8, 1.75, 6.6, 1.6],
-      [-3.8, -16.8, 2.1, 9.2, 2.1, true],
-      [-2.4, -8.8, 1.25, 3.8, 1.25],
-      [-1.1, -11.8, 1.65, 5.9, 1.55],
-      [0.4, -15.0, 2.0, 7.9, 1.9, true],
-      [1.8, -9.6, 1.35, 4.6, 1.35],
-      [3.3, -13.2, 1.7, 6.8, 1.65],
-      [4.9, -10.8, 1.45, 5.1, 1.4],
-      [6.6, -15.6, 2.0, 8.1, 1.9, true],
-      [8.4, -11.4, 1.5, 5.3, 1.5],
-      [-9.4, -7.8, 1.15, 3.2, 1.1],
-      [-4.2, -7.4, 1.1, 2.9, 1.1],
-      [-0.2, -7.8, 1.2, 3.4, 1.15],
-      [2.6, -7.5, 1.15, 3.1, 1.15],
-      [5.8, -8.2, 1.3, 3.9, 1.2]
+      [-9.5, -14.5, 1.8, 7.2, 1.8, true],
+      [-7.4, -11.5, 1.5, 5.4, 1.5],
+      [-5.6, -15.5, 2.2, 8.8, 2.0, true],
+      [-4.1, -9.2, 1.35, 4.4, 1.35],
+      [-2.5, -12.8, 1.75, 6.6, 1.6],
+      [-0.9, -16.8, 2.1, 9.2, 2.1, true],
+      [0.3, -8.8, 1.25, 3.8, 1.25],
+      [1.4, -11.8, 1.65, 5.9, 1.55],
+      [2.9, -15.0, 2.0, 7.9, 1.9, true],
+      [4.3, -9.6, 1.35, 4.6, 1.35],
+      [5.8, -13.2, 1.7, 6.8, 1.65],
+      [7.4, -10.8, 1.45, 5.1, 1.4],
+      [9.1, -15.6, 2.0, 8.1, 1.9, true],
+      [11.2, -11.4, 1.5, 5.3, 1.5],
+      [-6.5, -7.8, 1.15, 3.2, 1.1],
+      [-1.7, -7.4, 1.1, 2.9, 1.1],
+      [1.5, -7.8, 1.2, 3.4, 1.15],
+      [4.9, -7.5, 1.15, 3.1, 1.15],
+      [8.3, -8.2, 1.3, 3.9, 1.2]
     ];
     const skylineBeacons: THREE.Mesh[] = [];
     towerSpecs.forEach(([tx, tz, tw, th, td, hasBeacon], idx) => {
@@ -526,8 +526,8 @@ export function OnboardHQStage({
     const stoneFloorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
       color: '#cbd5e1',
-      roughness: 0.48,
-      metalness: 0.14
+      roughness: 0.72,
+      metalness: 0.06
     });
     const frameMat = new THREE.MeshStandardMaterial({ color: '#090d16', metalness: 0.8, roughness: 0.28 });
     const glassMat = new THREE.MeshPhysicalMaterial({
@@ -544,54 +544,54 @@ export function OnboardHQStage({
     floor1.position.y = 0.08;
     floor1.receiveShadow = true;
     const floor2 = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.16, 4.8), slabMat);
-    floor2.position.y = 2.2;
+    floor2.position.y = 2.55;
     floor2.castShadow = true;
     floor2.receiveShadow = true;
     const roof = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.18, 5.0), slabMat);
-    roof.position.y = 4.35;
+    roof.position.y = 4.65;
     roof.castShadow = true;
     roof.receiveShadow = true;
     bldgGroup.add(floor1, floor2, roof);
 
-    // Recessed Acoustic Ceiling Baffles & Architectural Cove Light Strips
+    // Recessed Acoustic Ceiling Baffles & Architectural Cove Light Strips (raised for badge drag clearance)
     const baffleMat = new THREE.MeshStandardMaterial({ color: '#0f1624', roughness: 0.72, metalness: 0.2 });
     for (let bx = -2.6; bx <= 2.61; bx += 0.52) {
       const baffle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 4.5), baffleMat);
-      baffle.position.set(bx, 2.09, 0);
+      baffle.position.set(bx, 2.44, 0);
       bldgGroup.add(baffle);
     }
     const coveWarmMat = new THREE.MeshBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.55 });
     const coveCoolMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.48 });
     [-2.2, 2.2].forEach((cx, i) => {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.025, 4.35), i === 0 ? coveWarmMat : coveCoolMat);
-      strip.position.set(cx, 2.11, 0);
+      strip.position.set(cx, 2.46, 0);
       bldgGroup.add(strip);
     });
 
     // Curtain Wall Mullions & Columns
     [[-3.02, -2.32], [3.02, -2.32], [-3.02, 2.32], [3.02, 2.32], [0, -2.32], [0, 2.32]].forEach(([px, pz]) => {
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.14, 4.3, 0.14), frameMat);
-      col.position.set(px, 2.18, pz);
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.14, 4.6, 0.14), frameMat);
+      col.position.set(px, 2.33, pz);
       col.castShadow = true;
       bldgGroup.add(col);
     });
     [-1.5, 1.5].forEach((mx) => {
-      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.05, 4.18, 0.06), frameMat);
-      mullion.position.set(mx, 2.2, -2.36);
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.05, 4.48, 0.06), frameMat);
+      mullion.position.set(mx, 2.35, -2.36);
       bldgGroup.add(mullion);
     });
     const transom = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.06, 0.06), frameMat);
-    transom.position.set(0, 1.28, -2.36);
+    transom.position.set(0, 1.42, -2.36);
     bldgGroup.add(transom);
 
-    const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 4.15), glassMat);
-    backGlass.position.set(0, 2.2, -2.36);
-    const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.65, 4.15), glassMat);
+    const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 4.45), glassMat);
+    backGlass.position.set(0, 2.35, -2.36);
+    const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.65, 4.45), glassMat);
     leftGlass.rotation.y = Math.PI / 2;
-    leftGlass.position.set(-3.04, 2.2, 0);
-    const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.65, 4.15), glassMat);
+    leftGlass.position.set(-3.04, 2.35, 0);
+    const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.65, 4.45), glassMat);
     rightGlass.rotation.y = Math.PI / 2;
-    rightGlass.position.set(3.04, 2.2, 0);
+    rightGlass.position.set(3.04, 2.35, 0);
     bldgGroup.add(backGlass, leftGlass, rightGlass);
 
     // Architectural Left Feature Bench & Floating Dimension Emblem inside 1F Atrium
@@ -622,14 +622,14 @@ export function OnboardHQStage({
     const solarMat = new THREE.MeshStandardMaterial({ color: '#172554', metalness: 0.85, roughness: 0.18 });
     [-1.4, 1.4].forEach((sx) => {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.06, 1.15), solarMat);
-      panel.position.set(sx, 4.55, -0.7);
+      panel.position.set(sx, 4.85, -0.7);
       panel.rotation.x = 0.22;
       bldgGroup.add(panel);
     });
 
     // Spinning Roof Gold Dimension Hypercube
     const coreGroup = new THREE.Group();
-    coreGroup.position.set(0, 5.28, 0);
+    coreGroup.position.set(0, 5.58, 0);
     const outerCube = new THREE.Mesh(
       new THREE.BoxGeometry(0.88, 0.88, 0.88),
       new THREE.MeshStandardMaterial({ color: '#e4b85b', metalness: 0.9, roughness: 0.18, wireframe: true })
@@ -651,7 +651,7 @@ export function OnboardHQStage({
       metalness: 0.7
     });
     const ghostBadges: THREE.Mesh[] = [];
-    [[-1.9, 2.35, -1.2], [1.4, 2.35, -1.2]].forEach(([dx, dy, dz]) => {
+    [[-1.9, 2.7, -1.2], [1.4, 2.7, -1.2]].forEach(([dx, dy, dz]) => {
       const desk = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.54), deskMat);
       desk.position.set(dx, dy + 0.32, dz);
       const mini = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.03), ghostMat);
@@ -752,7 +752,7 @@ export function OnboardHQStage({
     bodyMatRef.current = bodyMat;
 
     const heroBadgeGroup = new THREE.Group();
-    heroBadgeGroup.position.set(LOBBY_ANCHOR.x, 1.18, LOBBY_ANCHOR.z);
+    heroBadgeGroup.position.set(LOBBY_ANCHOR.x, 1.16, LOBBY_ANCHOR.z);
 
     const badgeCore = new THREE.Mesh(badgeGeo, bodyMat);
     badgeCore.castShadow = true;
@@ -876,9 +876,11 @@ export function OnboardHQStage({
     });
     resizeObserver.observe(container);
 
-    // Tactile Badge-Only Drag & Spring-Damper Physics
-    const restCenter = new THREE.Vector3(LOBBY_ANCHOR.x, 1.18, LOBBY_ANCHOR.z);
-    const ceilingAnchor = new THREE.Vector3(LOBBY_ANCHOR.x, 2.18, LOBBY_ANCHOR.z);
+    // Tactile Badge-Only Drag & Spring-Damper Physics with Strict Ceiling/Floor Bounds
+    const MIN_BADGE_Y = 0.98;
+    const MAX_BADGE_Y = 1.42;
+    const restCenter = new THREE.Vector3(LOBBY_ANCHOR.x, 1.16, LOBBY_ANCHOR.z);
+    const ceilingAnchor = new THREE.Vector3(LOBBY_ANCHOR.x, 2.44, LOBBY_ANCHOR.z);
     const badgePos = restCenter.clone();
     const badgeVel = new THREE.Vector3();
     let twistAngle = 0;
@@ -988,10 +990,10 @@ export function OnboardHQStage({
       if (raycaster.ray.intersectPlane(dragPlane, hitPoint)) {
         const rawPos = hitPoint.clone().add(grabOffset);
         const delta = rawPos.sub(restCenter);
-        delta.x = THREE.MathUtils.clamp(delta.x, -1.05, 1.05);
-        delta.y = THREE.MathUtils.clamp(delta.y, -0.36, 0.42);
-        delta.z = THREE.MathUtils.clamp(delta.z, -0.45, 0.55);
+        delta.x = THREE.MathUtils.clamp(delta.x, -0.95, 0.95);
+        delta.z = THREE.MathUtils.clamp(delta.z, -0.38, 0.42);
         dragTarget.copy(restCenter).add(delta);
+        dragTarget.y = THREE.MathUtils.clamp(dragTarget.y, MIN_BADGE_Y, MAX_BADGE_Y);
 
         twistVel = THREE.MathUtils.clamp(twistVel + (hitPoint.x - prevHitPoint.x) * 7.5, -14, 14);
         prevHitPoint.copy(hitPoint);
@@ -1117,7 +1119,7 @@ export function OnboardHQStage({
       // Roof hypercube & 2F ghost badges
       coreGroup.rotation.y = t * 0.45;
       coreGroup.rotation.x = Math.sin(t * 0.6) * 0.18;
-      coreGroup.position.y = 5.26 + Math.sin(t * 1.4) * 0.08;
+      coreGroup.position.y = 5.56 + Math.sin(t * 1.4) * 0.08;
       ghostBadges.forEach((g, idx) => {
         g.rotation.y = Math.sin(t * 0.7 + idx) * 0.35;
       });
@@ -1131,7 +1133,7 @@ export function OnboardHQStage({
       const diveExtraSpin = diveStateRef.current.active && !reducedMotion
         ? Math.sin(Math.min(1, diveStateRef.current.elapsed / 1.4) * Math.PI) * Math.PI * 2
         : 0;
-      const floatY = reducedMotion ? 0 : Math.sin(t * 1.7) * 0.04;
+      const floatY = reducedMotion ? 0 : Math.sin(t * 1.7) * 0.03;
 
       if (dragging) {
         prevDragPos.copy(badgePos);
@@ -1148,6 +1150,14 @@ export function OnboardHQStage({
         badgePos.addScaledVector(badgeVel, dt);
       }
 
+      if (badgePos.y > MAX_BADGE_Y) {
+        badgePos.y = MAX_BADGE_Y;
+        if (badgeVel.y > 0) badgeVel.y *= -0.25;
+      } else if (badgePos.y < MIN_BADGE_Y) {
+        badgePos.y = MIN_BADGE_Y;
+        if (badgeVel.y < 0) badgeVel.y *= -0.25;
+      }
+
       const hasActiveField = Boolean(interactiveRef.current?.activeField);
       if (hasActiveField) {
         flipTargetRef.current = 0;
@@ -1157,11 +1167,11 @@ export function OnboardHQStage({
       twistVel = (twistVel + twistAccel * dt) * Math.exp(-3.8 * dt);
       twistAngle += twistVel * dt;
 
-      const idleSway = reducedMotion || dragging || hasActiveField ? 0 : Math.sin(t * 1.05) * 0.14;
+      const idleSway = reducedMotion || dragging || hasActiveField ? 0 : Math.sin(t * 1.05) * 0.035;
       const dispX = badgePos.x - restCenter.x;
       const dispZ = badgePos.z - restCenter.z;
       const swingZ = THREE.MathUtils.clamp(
-        dispX * 0.36 + badgeVel.x * 0.04 + (reducedMotion || dragging || hasActiveField ? 0 : Math.sin(t * 0.9) * 0.025),
+        dispX * 0.36 + badgeVel.x * 0.04 + (reducedMotion || dragging || hasActiveField ? 0 : Math.sin(t * 0.9) * 0.012),
         -0.48,
         0.48
       );
@@ -1203,34 +1213,34 @@ export function OnboardHQStage({
       const speedMult = curPhase === 'charging' ? 2.8 : curPhase === 'diving' ? 3.2 : 1;
       for (let i = 0; i < PCOUNT; i += 1) {
         arr[i * 3 + 1] += dt * pSpeed[i] * speedMult;
-        if (arr[i * 3 + 1] > 2.15) {
+        if (arr[i * 3 + 1] > 2.38) {
           arr[i * 3 + 1] = 0.22;
         }
       }
       posAttr.needsUpdate = true;
 
-      // Locked Camera Choreography (centered symmetrically on 1F Lobby)
+      // Locked Camera Choreography (straight head-on framing aligned with badge center)
       const isMobileViewport = container.clientWidth < 980;
 
       if (curPhase === 'diving' || curPhase === 'arrived') {
         if (isMobileViewport) {
-          desiredPos.set(2.75, 1.44, 5.15);
-          desiredTarget.set(LOBBY_ANCHOR.x, 0.98, LOBBY_ANCHOR.z);
+          desiredPos.set(LOBBY_ANCHOR.x, 1.24, 4.65);
+          desiredTarget.set(LOBBY_ANCHOR.x, 1.04, LOBBY_ANCHOR.z);
         } else {
-          desiredPos.set(2.55, 1.42, 4.05);
-          desiredTarget.set(LOBBY_ANCHOR.x, 1.08, LOBBY_ANCHOR.z);
+          desiredPos.set(LOBBY_ANCHOR.x, 1.24, 3.85);
+          desiredTarget.set(LOBBY_ANCHOR.x, 1.12, LOBBY_ANCHOR.z);
         }
       } else if (isMobileViewport) {
         if (hasActiveField) {
-          desiredPos.set(1.75, 1.32, 4.15);
-          desiredTarget.set(LOBBY_ANCHOR.x, 0.9, LOBBY_ANCHOR.z);
+          desiredPos.set(LOBBY_ANCHOR.x, 1.18, 4.15);
+          desiredTarget.set(LOBBY_ANCHOR.x, 0.94, LOBBY_ANCHOR.z);
         } else {
-          desiredPos.set(2.05, 1.38, 4.25);
+          desiredPos.set(LOBBY_ANCHOR.x, 1.22, 4.25);
           desiredTarget.set(LOBBY_ANCHOR.x, 1.08, LOBBY_ANCHOR.z);
         }
       } else {
-        desiredPos.set(2.05, 1.38, 3.85);
-        desiredTarget.set(LOBBY_ANCHOR.x, hasActiveField ? 1.02 : 1.12, LOBBY_ANCHOR.z);
+        desiredPos.set(LOBBY_ANCHOR.x, 1.22, 3.8);
+        desiredTarget.set(LOBBY_ANCHOR.x, hasActiveField ? 1.04 : 1.14, LOBBY_ANCHOR.z);
       }
 
       if (curPhase === 'charging') {
