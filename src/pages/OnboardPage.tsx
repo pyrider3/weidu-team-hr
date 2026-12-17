@@ -42,7 +42,6 @@ export function OnboardPage({
   const formRef = useRef<HTMLFormElement>(null);
 
   const [invite, setInvite] = useState<InviteLink | null>(null);
-  const [teamCount, setTeamCount] = useState<number>(0);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -77,7 +76,6 @@ export function OnboardPage({
   const [joinedResult, setJoinedResult] = useState<{
     user: AuthUser;
     employee: EmployeeProfile;
-    memberOrder: number;
   } | null>(null);
   const [posterSaving, setPosterSaving] = useState(false);
   const [posterSavedHint, setPosterSavedHint] = useState(false);
@@ -95,7 +93,6 @@ export function OnboardPage({
       .then((res) => {
         if (cancelled) return;
         setInvite(res.invite);
-        setTeamCount(res.teamCount ?? 0);
       })
       .catch((err) => {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : '邀请链接无效');
@@ -158,8 +155,8 @@ export function OnboardPage({
       educationLevel,
       school: school.trim() || '待填写毕业学校',
       major: major.trim() || '待填写专业',
-      department: invite?.defaultDepartment || '交付与研发',
-      jobTitle: invite?.defaultJobTitle || '核心成员',
+      department: '',
+      jobTitle: '',
       hireDate: getTodayPlainDate(),
       status: 'pending',
       baseSalary: 0,
@@ -211,8 +208,7 @@ export function OnboardPage({
       const res = await api.submitOnboarding(token, fd);
       setJoinedResult({
         user: res.user,
-        employee: res.employee,
-        memberOrder: res.memberOrder ?? teamCount + 1
+        employee: res.employee
       });
       setInputFocused(false);
       setCameraMode('badge');
@@ -294,7 +290,7 @@ export function OnboardPage({
     playClick();
     setPosterSaving(true);
     try {
-      const url = await generateWelcomePosterDataUrl(joinedResult.employee, activeTier, joinedResult.memberOrder);
+      const url = await generateWelcomePosterDataUrl(joinedResult.employee, activeTier);
       const a = document.createElement('a');
       a.download = `${joinedResult.employee.name}-维度入职官宣海报.png`;
       a.href = url;
@@ -409,7 +405,7 @@ export function OnboardPage({
               <strong>DIMENSION HQ · 1F 入职大厅</strong>
             </span>
             <span className="hq3d-hud-pill" style={{ color: '#93c5fd' }}>
-              已有 {teamCount} 位维度成员 · {TIER_LABEL[activeTier]} {completionPct}%
+              {TIER_LABEL[activeTier]} · 完整度 {completionPct}%
             </span>
           </div>
 
@@ -456,7 +452,7 @@ export function OnboardPage({
                 <div>
                   <h1 style={{ fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em' }}>加入维度团队 · 信息激活</h1>
                   <p style={{ fontSize: 12, color: '#94a3b8' }}>
-                    {invite.label} · 「{invite.defaultDepartment}」 · 右侧通行证实时同步刻录
+                    {invite.label} · 右侧通行证实时同步刻录
                   </p>
                 </div>
               </div>
@@ -617,9 +613,6 @@ export function OnboardPage({
               <span className="mono" style={{ fontSize: 11, color: '#93c5fd', fontWeight: 700, letterSpacing: '0.08em' }}>
                 DIMENSION INVITATION
               </span>
-              <span className="badge-pill badge-probation" style={{ fontSize: 11 }}>
-                已有 {teamCount} 位成员
-              </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <DimensionLogo size={34} />
@@ -628,7 +621,7 @@ export function OnboardPage({
                   加入维度 · 点亮 1F 坐标
                 </h1>
                 <p style={{ fontSize: 12.5, color: '#cbd5e1', marginTop: 2 }}>
-                  {invite.label} · 「{invite.defaultDepartment}」 · 按住可自由拖动
+                  {invite.label} · 按住可自由拖动
                 </p>
               </div>
             </div>
@@ -883,7 +876,7 @@ export function OnboardPage({
           <div className="onboard-arrival-header">
             <span className="hq3d-hud-pill" style={{ borderColor: 'rgba(228,184,91,0.5)', color: '#fde68a' }}>
               <Sparkles size={13} />
-              1F LOBBY ACTIVATED · 第 {joinedResult.memberOrder} 位成员
+              1F LOBBY ACTIVATED
             </span>
           </div>
 
@@ -893,7 +886,7 @@ export function OnboardPage({
                 欢迎加入维度团队，{joinedResult.employee.name}
               </div>
               <div className="onboard-arrival-sub">
-                {joinedResult.employee.department} · 通行证已在 1F 大厅点亮，待管理员审核分配工号
+                通行证已在 1F 大厅点亮，待管理员审核分配工号
               </div>
             </div>
 

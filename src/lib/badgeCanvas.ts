@@ -173,20 +173,27 @@ export async function paintFrontCanvas(
   ctx.font = '700 84px "PingFang SC", sans-serif';
   ctx.fillText(employee.name || '新成员', 74, 915);
 
-  ctx.fillStyle = tier === 'aurora' ? '#fde68a' : '#60a5fa';
-  ctx.font = '600 34px "PingFang SC", sans-serif';
-  ctx.fillText(`${employee.department}  ·  ${employee.jobTitle}`, 74, 976);
+  const roleLine =
+    employee.status === 'pending'
+      ? ''
+      : [employee.department, employee.jobTitle].filter((s) => s && s.trim()).join('  ·  ');
+  if (roleLine) {
+    ctx.fillStyle = tier === 'aurora' ? '#fde68a' : '#60a5fa';
+    ctx.font = '600 34px "PingFang SC", sans-serif';
+    ctx.fillText(roleLine, 74, 976);
+  }
 
+  const pillY = roleLine ? 1012 : 956;
   ctx.fillStyle = 'rgba(255,255,255,0.1)';
-  drawRoundedRectPath(ctx, 74, 1012, 210, 52, 26);
+  drawRoundedRectPath(ctx, 74, pillY, 210, 52, 26);
   ctx.fill();
   ctx.fillStyle = '#4ade80';
   ctx.beginPath();
-  ctx.arc(106, 1038, 8, 0, Math.PI * 2);
+  ctx.arc(106, pillY + 26, 8, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#f1f5f9';
   ctx.font = '600 26px "PingFang SC", sans-serif';
-  ctx.fillText(statusMeta.label, 128, 1047);
+  ctx.fillText(statusMeta.label, 128, pillY + 35);
 
   ctx.strokeStyle = 'rgba(255,255,255,0.14)';
   ctx.lineWidth = 2;
@@ -564,14 +571,21 @@ export async function generateWelcomePosterDataUrl(
   ctx.font = '800 68px "PingFang SC", sans-serif';
   ctx.fillText(`欢迎加入维度团队，${employee.name}`, W / 2, 1340);
 
-  ctx.fillStyle = '#93c5fd';
-  ctx.font = '600 32px "PingFang SC", sans-serif';
-  ctx.fillText(`${employee.department}  ·  ${employee.jobTitle}`, W / 2, 1412);
+  const posterRoleLine =
+    employee.status === 'pending'
+      ? ''
+      : [employee.department, employee.jobTitle].filter((s) => s && s.trim()).join('  ·  ');
+  if (posterRoleLine) {
+    ctx.fillStyle = '#93c5fd';
+    ctx.font = '600 32px "PingFang SC", sans-serif';
+    ctx.fillText(posterRoleLine, W / 2, 1412);
+  }
 
   const joinDate = employee.hireDate || getTodayPlainDate();
+  const dateY = posterRoleLine ? 1475 : 1425;
   ctx.fillStyle = '#94a3b8';
   ctx.font = '500 26px "PingFang SC", sans-serif';
-  ctx.fillText(`入驻坐标：维度总部 1F 玻璃入职大厅 · ${joinDate}`, W / 2, 1475);
+  ctx.fillText(`入驻坐标：维度总部 1F 玻璃入职大厅 · ${joinDate}`, W / 2, dateY);
 
   // Decorative divider
   ctx.strokeStyle = 'rgba(255,255,255,0.12)';
