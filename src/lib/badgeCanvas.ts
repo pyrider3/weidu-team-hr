@@ -135,9 +135,9 @@ export async function paintFrontCanvas(
     bg.addColorStop(0.5, '#101524');
     bg.addColorStop(1, '#07090f');
   } else {
-    bg.addColorStop(0, '#0f203c');
-    bg.addColorStop(0.5, '#162d52');
-    bg.addColorStop(1, '#0b1221');
+    bg.addColorStop(0, '#0a162c');
+    bg.addColorStop(0.5, '#112447');
+    bg.addColorStop(1, '#070e1c');
   }
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
@@ -152,7 +152,7 @@ export async function paintFrontCanvas(
   }
 
   const orb = ctx.createRadialGradient(840, 200, 20, 840, 200, 520);
-  orb.addColorStop(0, tier === 'aurora' ? 'rgba(228,184,91,0.34)' : 'rgba(96,165,250,0.28)');
+  orb.addColorStop(0, tier === 'aurora' ? 'rgba(228,184,91,0.16)' : 'rgba(96,165,250,0.10)');
   orb.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = orb;
   ctx.fillRect(0, 0, W, H);
@@ -236,7 +236,7 @@ export async function paintFrontCanvas(
       const dh = photoImg.height * scale;
       ctx.drawImage(photoImg, pr.x + (pr.w - dw) / 2, pr.y + (pr.h - dh) / 2, dw, dh);
     } else {
-      ctx.fillStyle = '#172236';
+      ctx.fillStyle = '#0d1526';
       ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
       ctx.fillStyle = '#e2e8f0';
       ctx.font = '700 200px "PingFang SC", sans-serif';
